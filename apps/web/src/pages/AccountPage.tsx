@@ -35,6 +35,7 @@ interface OrderItem {
     [key: string]: any;
   } | null;
   artworkFileId: string;
+  backArtworkFileId?: string | null;
   preflightReport?: any;
 }
 
@@ -537,9 +538,21 @@ export default function AccountPage() {
                             className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800 hover:text-emerald-950 p-1.5 rounded bg-emerald-50 hover:bg-emerald-100/80 transition-colors"
                             title="View High-Resolution Production Artwork"
                           >
-                            <span>Proof</span>
+                            <span>{item.backArtworkFileId ? 'Front' : 'Proof'}</span>
                             <ExternalLink className="w-3 h-3" />
                           </a>
+                          {item.backArtworkFileId && (
+                            <a
+                              href={`/api/v1/uploads/${item.backArtworkFileId}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800 hover:text-emerald-950 p-1.5 rounded bg-emerald-50 hover:bg-emerald-100/80 transition-colors"
+                              title="View Back-Side Production Artwork"
+                            >
+                              <span>Back</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
                         </div>
                       </div>
                     ))}

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useRef } from 'react';
 import { useParams, useLocation, Link } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { 
@@ -15,9 +15,29 @@ import {
   Check,
   Mail,
   Printer,
-  Eye
+  Eye,
+  PenTool
 } from 'lucide-react';
 import { ProofingModal } from '../components/ProofingModal';
+import {
+  getProductQuantityRule,
+  validateProductQuantity,
+} from '../utils/quantityRules';
+import { getProductDimensions } from '../features/design-editor/dimensions';
+import {
+  loadDesignByFileId,
+  loadDesignDraft,
+  saveDesignForFileId,
+} from '../features/design-editor/designStorage';
+import type {
+  EditorDocument,
+  EditorSavePayload,
+  PreflightSummary,
+} from '../features/design-editor/types';
+
+const DesignEditorModal = lazy(
+  () => import('../features/design-editor/DesignEditorModal'),
+);
 
 interface VariantOption {
   id: string;
@@ -97,6 +117,16 @@ export default function ProductDetailPage() {
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
   const [isProofApproved, setIsProofApproved] = useState<boolean>(false);
 
+  // In-browser design editor state
+  const [isEditorOpen, setIsEditorOpen] = useState<boolean>(false);
+  const [editorDocument, setEditorDocument] = useState<EditorDocument | null>(null);
+  const [fallbackArtwork, setFallbackArtwork] = useState<{
+    frontFileId: string;
+    backFileId?: string | null;
+  } | null>(null);
+  const [backArtwork, setBackArtwork] = useState<{ fileId: string; previewUrl: string } | null>(null);
+  const [editorPreflight, setEditorPreflight] = useState<PreflightSummary | null>(null);
+
   // Toast state
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const { addToCart, actionLoading } = useCart();
@@ -150,6 +180,74 @@ export default function ProductDetailPage() {
       isMounted = false;
     };
   }, [slug]);
+
+  // 1b. Hydrate saved studio design (?designId=...) or auto-open studio (?openEditor=1)
+  useEffect(() => {
+    if (!product) return;
+    const params = new URLSearchParams(location.search);
+    const designIdParam = params.get('designId');
+    const backIdParam = params.get('backId');
+    const openEditorParam = params.get('openEditor');
+
+    if (designIdParam) {
+      const savedRecord = loadDesignByFileId(designIdParam);
+      if (savedRecord && savedRecord.document.productSlug === product.slug) {
+        const resolvedBackId = savedRecord.backFileId || backIdParam || null;
+        setEditorDocument(savedRecord.document);
+        setFallbackArtwork(null);
+        setUploadedFile({
+          name: `${product.slug}-custom-design.png`,
+          fileId: savedRecord.frontFileId,
+          size: 0,
+        });
+        setLocalPreviewUrl(`/api/v1/uploads/${savedRecord.frontFileId}`);
+        setBackArtwork(
+          resolvedBackId
+            ? {
+                fileId: resolvedBackId,
+                previewUrl: `/api/v1/uploads/${resolvedBackId}`,
+              }
+            : null,
+        );
+        setEditorPreflight(savedRecord.preflight || null);
+        setIsProofApproved(true);
+        setIsEditorOpen(true);
+      } else {
+        // Cross-device / cleared localStorage recovery using backend-persisted MinIO file IDs
+        setEditorDocument(null);
+        setFallbackArtwork({
+          frontFileId: designIdParam,
+          backFileId: backIdParam || null,
+        });
+        setUploadedFile({
+          name: `${product.slug}-custom-design.png`,
+          fileId: designIdParam,
+          size: 0,
+        });
+        setLocalPreviewUrl(`/api/v1/uploads/${designIdParam}`);
+        setBackArtwork(
+          backIdParam
+            ? {
+                fileId: backIdParam,
+                previewUrl: `/api/v1/uploads/${backIdParam}`,
+              }
+            : null,
+        );
+        setEditorPreflight(null);
+        setIsProofApproved(true);
+        setIsEditorOpen(true);
+      }
+      return;
+    }
+
+    if (openEditorParam === '1' || openEditorParam === 'true') {
+      const draft = loadDesignDraft(product.slug);
+      if (draft) {
+        setEditorDocument(draft.document);
+      }
+      setIsEditorOpen(true);
+    }
+  }, [product, location.search]);
 
   // 2. Live Calculation Trigger
   useEffect(() => {
@@ -217,12 +315,16 @@ export default function ProductDetailPage() {
     }
 
     setUploading(true);
-    if (localPreviewUrl) {
+    if (localPreviewUrl && localPreviewUrl.startsWith('blob:')) {
       URL.revokeObjectURL(localPreviewUrl);
     }
     const previewUrl = URL.createObjectURL(file);
     setLocalPreviewUrl(previewUrl);
     setIsProofApproved(false);
+    setEditorDocument(null);
+    setFallbackArtwork(null);
+    setBackArtwork(null);
+    setEditorPreflight(null);
 
     const formData = new FormData();
     formData.append('file', file);
@@ -250,6 +352,56 @@ export default function ProductDetailPage() {
     }
   };
 
+  const handleOpenEditor = () => {
+    if (!product) return;
+    if (!editorDocument) {
+      const draft = loadDesignDraft(product.slug);
+      if (draft) {
+        setEditorDocument(draft.document);
+      }
+    }
+    setUploadError(null);
+    setIsEditorOpen(true);
+  };
+
+  const handleEditorSave = (payload: EditorSavePayload) => {
+    if (!product) return;
+
+    const saveResult = saveDesignForFileId(payload.frontFileId, {
+      document: payload.document,
+      frontFileId: payload.frontFileId,
+      backFileId: payload.backFileId,
+      preflight: payload.preflight,
+    });
+
+    if (localPreviewUrl && localPreviewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(localPreviewUrl);
+    }
+
+    setEditorDocument(payload.document);
+    setFallbackArtwork(null);
+    setUploadedFile({
+      name: `${product.slug}-custom-design.png`,
+      fileId: payload.frontFileId,
+      size: payload.frontFileSize,
+    });
+    setLocalPreviewUrl(payload.frontPreviewUrl);
+    setBackArtwork(
+      payload.backFileId && payload.backPreviewUrl
+        ? { fileId: payload.backFileId, previewUrl: payload.backPreviewUrl }
+        : null,
+    );
+    setEditorPreflight(payload.preflight || null);
+    setIsProofApproved(true);
+    setIsEditorOpen(false);
+    setToastMessage(
+      saveResult.quotaExceeded
+        ? `300 DPI design exported (${payload.exportDimensions.width}×${payload.exportDimensions.height} px) & attached, but browser storage quota prevented saving an offline editable draft.`
+        : `300 DPI custom design exported (${payload.exportDimensions.width}×${payload.exportDimensions.height} px) & attached!`,
+    );
+    setTimeout(() => setToastMessage(null), saveResult.quotaExceeded ? 7000 : 4500);
+  };
+
   const handleAddToCart = async () => {
     if (!uploadedFile) {
       setToastMessage('Please upload your print-ready artwork file before adding to cart.');
@@ -259,12 +411,20 @@ export default function ProductDetailPage() {
 
     if (!product) return;
 
+    const qtyValidation = validateProductQuantity(quantity, quantityRule);
+    if (!qtyValidation.valid) {
+      setToastMessage(qtyValidation.error);
+      setTimeout(() => setToastMessage(null), 4000);
+      return;
+    }
+
     try {
       await addToCart({
         productId: product.id,
         quantity,
         options: selectedOptions,
         artworkFileId: uploadedFile.fileId,
+        backArtworkFileId: backArtwork?.fileId || null,
       });
       setToastMessage(`Added ${quantity.toLocaleString()} units to production cart!`);
       setTimeout(() => setToastMessage(null), 4000);
@@ -290,16 +450,15 @@ export default function ProductDetailPage() {
       ).sort((a, b) => a - b)
     : [1000, 2000];
 
-  const minMoq = availableQuantities[0] || (product?.sku === 'VISITING_CARD' ? 1000 : 500);
-  const step = minMoq >= 1000 ? 1000 : 500;
-
-  const unitLabel = product?.sku === 'VISITING_CARD'
-    ? 'card'
-    : product?.sku === 'LETTERHEAD_A4'
-    ? 'sheet'
-    : product?.sku === 'ENVELOPE_DL'
-    ? 'env'
-    : 'unit';
+  const quantityRule = getProductQuantityRule({
+    sku: product?.sku,
+    slug: product?.slug,
+    category: product?.category,
+    baseTierMinQuantities: availableQuantities,
+  });
+  const minMoq = quantityRule.minQuantity;
+  const step = quantityRule.step;
+  const unitLabel = quantityRule.unitLabel;
 
   if (loading) {
     return (
@@ -657,13 +816,23 @@ export default function ProductDetailPage() {
               </div>
             </div>
 
-            {/* Print-Ready File Upload Control */}
+            {/* Print-Ready Artwork Upload OR In-Browser Design Editor */}
             <div className="bg-white rounded-2xl border border-gray-200 p-6 sm:p-8 shadow-xs">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-gray-700 mb-2">
-                Upload Print-Ready Artwork (PDF, PNG, JPG, TIFF)
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-gray-700">
+                  Design Online or Upload Print-Ready Artwork
+                </h3>
+                <button
+                  type="button"
+                  onClick={handleOpenEditor}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#173424] px-3 py-1.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#122b1d] cursor-pointer"
+                >
+                  <PenTool className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>{editorDocument ? 'Edit in Design Studio' : 'Design Online'}</span>
+                </button>
+              </div>
               <p className="text-xs text-gray-500 mb-4">
-                Attach your high-resolution CMYK design for {product.name}. Max file size: 30MB.
+                Create your custom front &amp; back layout in our 300 DPI studio or attach a print-ready file (PDF, PNG, JPG, TIFF up to 30MB).
               </p>
 
               {uploadError && (
@@ -674,57 +843,113 @@ export default function ProductDetailPage() {
               )}
 
               {uploadedFile ? (
-                <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center">
-                      <FileText className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <p className="text-xs font-bold text-gray-900 truncate max-w-[180px] sm:max-w-xs">
-                          {uploadedFile.name}
+                <div className="space-y-3">
+                  <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      {localPreviewUrl && (uploadedFile.name.endsWith('.png') || uploadedFile.name.endsWith('.jpg') || uploadedFile.name.endsWith('.jpeg')) ? (
+                        <img
+                          src={localPreviewUrl}
+                          alt="Front Artwork Preview"
+                          className="w-14 h-10 rounded-lg object-cover border border-emerald-300 bg-white shrink-0"
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
+                          <FileText className="w-5 h-5" />
+                        </div>
+                      )}
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-xs font-bold text-gray-900 truncate max-w-[180px] sm:max-w-xs">
+                            {uploadedFile.name}
+                          </p>
+                          {isProofApproved && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                              <Check className="w-3 h-3 text-emerald-600" />
+                              Proof Approved
+                            </span>
+                          )}
+                          {editorPreflight && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-emerald-800 border border-emerald-300">
+                              {editorPreflight.dpi} DPI &bull; {editorPreflight.bleedCompliant ? 'Bleed OK' : 'Check Bleed'}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-emerald-700">
+                          {uploadedFile.size > 0
+                            ? `${(uploadedFile.size / (1024 * 1024)).toFixed(2)} MB • `
+                            : ''}
+                          Uploaded &amp; Verified
+                          {backArtwork ? ' • Front & Back Ready' : ''}
                         </p>
-                        {isProofApproved && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                            <Check className="w-3 h-3 text-emerald-600" />
-                            Proof Approved
-                          </span>
-                        )}
                       </div>
-                      <p className="text-[10px] text-emerald-700">
-                        {(uploadedFile.size / (1024 * 1024)).toFixed(2)} MB &bull; Uploaded & Verified
-                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {editorDocument && (
+                        <button
+                          type="button"
+                          onClick={handleOpenEditor}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#173424] hover:bg-[#122b1d] text-white rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                        >
+                          <PenTool className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Edit Design</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setIsProofingOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                        title="Inspect trim, bleed, and safe margins on canvas"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Visual Proof</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUploadedFile(null);
+                          if (localPreviewUrl && localPreviewUrl.startsWith('blob:')) {
+                            URL.revokeObjectURL(localPreviewUrl);
+                          }
+                          setLocalPreviewUrl(null);
+                          setIsProofApproved(false);
+                          setEditorDocument(null);
+                          setFallbackArtwork(null);
+                          setBackArtwork(null);
+                          setEditorPreflight(null);
+                          if (fileInputRef.current) fileInputRef.current.value = '';
+                        }}
+                        className="text-xs text-gray-400 hover:text-rose-600 font-semibold px-2 py-1 cursor-pointer"
+                      >
+                        Change
+                      </button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setIsProofingOpen(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer"
-                      title="Inspect trim, bleed, and safe margins on canvas"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>Visual Proof</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUploadedFile(null);
-                        if (localPreviewUrl) {
-                          URL.revokeObjectURL(localPreviewUrl);
-                          setLocalPreviewUrl(null);
-                        }
-                        setIsProofApproved(false);
-                        if (fileInputRef.current) fileInputRef.current.value = '';
-                      }}
-                      className="text-xs text-gray-400 hover:text-rose-600 font-semibold px-2 py-1 cursor-pointer"
-                    >
-                      Change
-                    </button>
-                  </div>
+
+                  {backArtwork && (
+                    <div className="px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl flex items-center justify-between text-xs">
+                      <div className="flex items-center gap-3">
+                        <img
+                          src={backArtwork.previewUrl}
+                          alt="Back Artwork Preview"
+                          className="w-12 h-8 rounded object-cover border border-gray-300 bg-white"
+                        />
+                        <span className="font-semibold text-gray-700">
+                          Back Side Design Attached (300 DPI PNG)
+                        </span>
+                      </div>
+                      <a
+                        href={`/api/v1/uploads/${backArtwork.fileId}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-emerald-700 hover:underline font-semibold"
+                      >
+                        View Back
+                      </a>
+                    </div>
+                  )}
                 </div>
               ) : (
-                <div>
+                <div className="space-y-3">
                   <input
                     ref={fileInputRef}
                     type="file"
@@ -843,15 +1068,41 @@ export default function ProductDetailPage() {
           artworkUrl={localPreviewUrl || (uploadedFile ? `/api/v1/uploads/${uploadedFile.fileId}` : null)}
           productName={product.name}
           sku={product.sku}
-          trimWidthMm={product.trimWidthMm || (product.sku === 'LETTERHEAD_A4' ? 210 : product.sku === 'FLYER_A5' ? 148 : product.sku === 'ENVELOPE_DL' ? 220 : 85)}
-          trimHeightMm={product.trimHeightMm || (product.sku === 'LETTERHEAD_A4' ? 297 : product.sku === 'FLYER_A5' ? 210 : product.sku === 'ENVELOPE_DL' ? 110 : 55)}
-          bleedMm={product.bleedMm || 3}
+          trimWidthMm={getProductDimensions(product, selectedOptions).trimWidthMm}
+          trimHeightMm={getProductDimensions(product, selectedOptions).trimHeightMm}
+          bleedMm={getProductDimensions(product, selectedOptions).bleedMm}
           onApproved={() => {
             setIsProofApproved(true);
             setToastMessage('Visual proof verified & approved for prepress!');
             setTimeout(() => setToastMessage(null), 3500);
           }}
         />
+      )}
+
+      {/* In-Browser Design Editor Modal */}
+      {product && isEditorOpen && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 text-white">
+              <div className="flex items-center gap-3 rounded-xl bg-[#0f2318] px-5 py-3 text-sm font-semibold shadow-xl">
+                <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />
+                <span>Loading Design Studio...</span>
+              </div>
+            </div>
+          }
+        >
+          <DesignEditorModal
+            productId={product.id}
+            productSlug={product.slug}
+            productSku={product.sku}
+            productName={product.name}
+            dimensions={getProductDimensions(product, selectedOptions)}
+            initialDocument={editorDocument}
+            fallbackArtwork={fallbackArtwork}
+            onClose={() => setIsEditorOpen(false)}
+            onSave={handleEditorSave}
+          />
+        </Suspense>
       )}
     </div>
   );

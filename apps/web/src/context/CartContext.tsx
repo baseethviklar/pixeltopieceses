@@ -1,17 +1,25 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import {
+  getProductQuantityRule,
+  validateProductQuantity,
+} from '../utils/quantityRules';
 
 export interface CartItem {
   id: string;
   productId: string;
+  sku?: string | null;
   productSlug: string;
   productName: string;
   category: string;
   quantity: number;
+  minQuantity?: number;
+  quantityStep?: number;
   options: Record<string, string>;
   unitPrice: number;
   total: number;
   priceBreakdown: Record<string, number>;
   artworkFileId: string;
+  backArtworkFileId?: string | null;
   addedAt: string;
   updatedAt: string;
 }
@@ -21,6 +29,7 @@ export interface AddToCartPayload {
   quantity: number;
   options?: Record<string, string>;
   artworkFileId: string;
+  backArtworkFileId?: string | null;
 }
 
 interface CartContextType {
@@ -108,8 +117,14 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const updateQuantity = async (itemId: string, quantity: number) => {
-    if (quantity < 1000 || quantity % 1000 !== 0) {
-      throw new Error('Quantity must be at least 1,000 and in multiples of 1,000');
+    const existingItem = items.find((it) => it.id === itemId);
+    const rule = existingItem
+      ? getProductQuantityRule(existingItem)
+      : getProductQuantityRule({ minQuantity: 500, quantityStep: 500 });
+    const validation = validateProductQuantity(quantity, rule);
+    if (!validation.valid) {
+      setError(validation.error);
+      throw new Error(validation.error);
     }
 
     setActionLoading(true);

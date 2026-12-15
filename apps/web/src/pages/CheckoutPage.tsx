@@ -786,6 +786,12 @@ export default function CheckoutPage() {
                         <span>{item.quantity.toLocaleString()} units</span>
                         <span>&bull;</span>
                         <span className="text-emerald-700 font-medium">{shapeOption}</span>
+                        {item.backArtworkFileId && (
+                          <>
+                            <span>&bull;</span>
+                            <span className="text-emerald-700 font-semibold">Front + Back</span>
+                          </>
+                        )}
                       </div>
                       <span className="text-[10px] text-gray-400">
                         &#8377;{item.unitPrice.toFixed(2)}/card

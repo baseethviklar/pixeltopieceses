@@ -4,6 +4,10 @@ import crypto from 'crypto';
 import { PrismaClient } from '@prisma/client';
 import { createClient } from 'redis';
 import { MinioStorageAdapter } from '../infrastructure/adapters/MinioStorageAdapter';
+import {
+  getProductQuantityRule,
+  validateQuantityForRule,
+} from '../utils/quantityRules';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -38,15 +42,19 @@ export async function ensureRedisConnected(): Promise<boolean> {
 export interface CartItem {
   id: string;
   productId: string;
+  sku?: string | null;
   productSlug: string;
   productName: string;
   category: string;
   quantity: number;
+  minQuantity?: number;
+  quantityStep?: number;
   options: Record<string, string>;
   unitPrice: number;
   total: number;
   priceBreakdown: Record<string, number>;
   artworkFileId: string;
+  backArtworkFileId?: string | null;
   addedAt: string;
   updatedAt: string;
 }
@@ -105,13 +113,28 @@ export async function clearCartKey(cartKey: string): Promise<void> {
 }
 
 export function calculateCartTotals(items: CartItem[]): CartData {
-  const subtotal = Math.round(items.reduce((sum, item) => sum + item.total, 0) * 100) / 100;
-  const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
+  const normalizedItems = items.map((item) => {
+    const rule = getProductQuantityRule({
+      sku: item.sku,
+      productSlug: item.productSlug,
+      category: item.category,
+      minQuantity: item.minQuantity,
+      quantityStep: item.quantityStep,
+    });
+    return {
+      ...item,
+      minQuantity: rule.minQuantity,
+      quantityStep: rule.step,
+      backArtworkFileId: item.backArtworkFileId ?? null,
+    };
+  });
+  const subtotal = Math.round(normalizedItems.reduce((sum, item) => sum + item.total, 0) * 100) / 100;
+  const itemCount = normalizedItems.reduce((sum, item) => sum + item.quantity, 0);
   return {
-    items,
+    items: normalizedItems,
     subtotal,
     itemCount,
-    updatedAt: items.length > 0 ? items[items.length - 1].updatedAt : new Date().toISOString(),
+    updatedAt: normalizedItems.length > 0 ? normalizedItems[normalizedItems.length - 1].updatedAt : new Date().toISOString(),
   };
 }
 
@@ -145,11 +168,13 @@ export async function calculateItemPrice(
     throw new Error('NO_PRICING_TIERS_CONFIGURED');
   }
 
-  const minAllowed = Math.min(...baseTiers.map((t) => t.min_quantity));
-  const step = minAllowed >= 1000 ? 1000 : 500;
-
-  if (quantity < minAllowed || quantity % step !== 0) {
-    throw new Error(`INVALID_QUANTITY: Quantity must be at least ${minAllowed} and in multiples of ${step}`);
+  const rule = getProductQuantityRule(
+    { sku: product.sku, slug: product.slug, category: product.category },
+    baseTiers.map((t) => t.min_quantity),
+  );
+  const validation = validateQuantityForRule(quantity, rule);
+  if (!validation.valid) {
+    throw new Error(`INVALID_QUANTITY: ${validation.error}`);
   }
 
   const sortedTiers = [...baseTiers].sort((a, b) => b.min_quantity - a.min_quantity);
@@ -209,6 +234,7 @@ export async function mergeGuestCart(guestSessionId: string, customerId: string)
       (cItem) =>
         cItem.productId === gItem.productId &&
         cItem.artworkFileId === gItem.artworkFileId &&
+        (cItem.backArtworkFileId || null) === (gItem.backArtworkFileId || null) &&
         JSON.stringify(cItem.options) === JSON.stringify(gItem.options)
     );
 
@@ -229,6 +255,7 @@ export async function mergeGuestCart(guestSessionId: string, customerId: string)
       customerItems.push({
         ...gItem,
         id: crypto.randomUUID(),
+        backArtworkFileId: gItem.backArtworkFileId ?? null,
         unitPrice: pricing.unitPrice,
         total: pricing.total,
         priceBreakdown: pricing.priceBreakdown,
@@ -274,6 +301,13 @@ const addItemSchema = z.object({
     .refine((q) => q % 500 === 0, { message: 'Quantity must be in multiples of 500' }),
   options: z.record(z.string(), z.string()).optional().default({}),
   artworkFileId: z.string().min(1, 'artworkFileId is required'),
+  backArtworkFileId: z
+    .string()
+    .trim()
+    .min(1)
+    .nullable()
+    .optional()
+    .transform((v) => v || null),
 });
 
 router.post('/items', async (req: Request, res: Response): Promise<void> => {
@@ -288,13 +322,21 @@ router.post('/items', async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const { productId, quantity, options, artworkFileId } = parseResult.data;
+    const { productId, quantity, options, artworkFileId, backArtworkFileId } = parseResult.data;
 
     const bucketName = process.env.MINIO_BUCKET || 'pixeltopieces';
     const artworkExists = await storageAdapter.fileExists(bucketName, artworkFileId);
     if (!artworkExists) {
       res.status(400).json({ error: 'Invalid artworkFileId: File not found in storage' });
       return;
+    }
+
+    if (backArtworkFileId) {
+      const backArtworkExists = await storageAdapter.fileExists(bucketName, backArtworkFileId);
+      if (!backArtworkExists) {
+        res.status(400).json({ error: 'Invalid backArtworkFileId: File not found in storage' });
+        return;
+      }
     }
 
     let pricing;
@@ -316,6 +358,7 @@ router.post('/items', async (req: Request, res: Response): Promise<void> => {
       (it) =>
         it.productId === pricing.product.id &&
         it.artworkFileId === artworkFileId &&
+        (it.backArtworkFileId || null) === (backArtworkFileId || null) &&
         JSON.stringify(it.options) === JSON.stringify(options)
     );
 
@@ -329,18 +372,32 @@ router.post('/items', async (req: Request, res: Response): Promise<void> => {
       items[existingIndex].priceBreakdown = mergedPricing.priceBreakdown;
       items[existingIndex].updatedAt = new Date().toISOString();
     } else {
+      const rule = getProductQuantityRule(
+        {
+          sku: pricing.product.sku,
+          slug: pricing.product.slug,
+          category: pricing.product.category,
+        },
+        pricing.product.quantityTiers
+          .filter((t: any) => t.variant_option_id === null)
+          .map((t: any) => t.min_quantity),
+      );
       const newItem: CartItem = {
         id: crypto.randomUUID(),
         productId: pricing.product.id,
+        sku: pricing.product.sku || null,
         productSlug: pricing.product.slug,
         productName: pricing.product.name,
         category: pricing.product.category,
         quantity,
+        minQuantity: rule.minQuantity,
+        quantityStep: rule.step,
         options,
         unitPrice: pricing.unitPrice,
         total: pricing.total,
         priceBreakdown: pricing.priceBreakdown,
         artworkFileId,
+        backArtworkFileId: backArtworkFileId || null,
         addedAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
@@ -382,8 +439,31 @@ router.patch('/items/:itemId', async (req: Request, res: Response): Promise<void
       return;
     }
 
-    const pricing = await calculateItemPrice(item.productId, quantity, item.options);
+    let pricing;
+    try {
+      pricing = await calculateItemPrice(item.productId, quantity, item.options);
+    } catch (pricingErr: any) {
+      if (pricingErr.message === 'PRODUCT_NOT_FOUND') {
+        res.status(404).json({ error: 'Product not found' });
+        return;
+      }
+      res.status(400).json({ error: pricingErr.message });
+      return;
+    }
 
+    const rule = getProductQuantityRule(
+      {
+        sku: pricing.product.sku,
+        slug: pricing.product.slug,
+        category: pricing.product.category,
+      },
+      pricing.product.quantityTiers
+        .filter((t: any) => t.variant_option_id === null)
+        .map((t: any) => t.min_quantity),
+    );
+    item.sku = pricing.product.sku || item.sku || null;
+    item.minQuantity = rule.minQuantity;
+    item.quantityStep = rule.step;
     item.quantity = quantity;
     item.unitPrice = pricing.unitPrice;
     item.total = pricing.total;

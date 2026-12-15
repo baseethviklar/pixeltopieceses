@@ -1,0 +1,140 @@
+export interface ProductQuantityRule {
+  sku: string | null;
+  minQuantity: number;
+  step: number;
+  moqLabel: string;
+  unitLabel: string;
+}
+
+export interface QuantityRuleInput {
+  sku?: string | null;
+  slug?: string | null;
+  productSlug?: string | null;
+  category?: string | null;
+  minQuantity?: number | null;
+  quantityStep?: number | null;
+}
+
+export const SKU_QUANTITY_RULES: Record<string, ProductQuantityRule> = {
+  VISITING_CARD: {
+    sku: 'VISITING_CARD',
+    minQuantity: 1000,
+    step: 1000,
+    moqLabel: '1k',
+    unitLabel: 'card',
+  },
+  LETTERHEAD_A4: {
+    sku: 'LETTERHEAD_A4',
+    minQuantity: 500,
+    step: 500,
+    moqLabel: '500',
+    unitLabel: 'sheet',
+  },
+  FLYER_A5: {
+    sku: 'FLYER_A5',
+    minQuantity: 500,
+    step: 500,
+    moqLabel: '500',
+    unitLabel: 'unit',
+  },
+  ENVELOPE_DL: {
+    sku: 'ENVELOPE_DL',
+    minQuantity: 500,
+    step: 500,
+    moqLabel: '500',
+    unitLabel: 'env',
+  },
+};
+
+function formatMoqLabel(minQuantity: number): string {
+  return minQuantity >= 1000 && minQuantity % 1000 === 0
+    ? `${minQuantity / 1000}k`
+    : String(minQuantity);
+}
+
+function resolveSkuKey(input: QuantityRuleInput): string | null {
+  if (input.sku) {
+    const normalizedSku = input.sku.toUpperCase().replace(/-/g, '_');
+    if (SKU_QUANTITY_RULES[normalizedSku]) {
+      return normalizedSku;
+    }
+  }
+
+  const slug = (input.productSlug || input.slug || '').toLowerCase();
+  if (slug.includes('letterhead')) return 'LETTERHEAD_A4';
+  if (slug.includes('flyer')) return 'FLYER_A5';
+  if (slug.includes('envelope') || slug === 'dl') return 'ENVELOPE_DL';
+  if (slug.includes('visiting') || slug.includes('card')) return 'VISITING_CARD';
+
+  const category = (input.category || '').toLowerCase();
+  if (category.includes('letterhead') || category === 'stationery') return 'LETTERHEAD_A4';
+  if (category.includes('flyer') || category === 'marketing') return 'FLYER_A5';
+  if (category.includes('envelope')) return 'ENVELOPE_DL';
+  if (category.includes('visiting') || category.includes('card')) return 'VISITING_CARD';
+
+  return null;
+}
+
+/**
+ * Resolve product MOQ, step increment, and unit label from SKU/slug/tiers.
+ */
+export function getProductQuantityRule(
+  input: QuantityRuleInput,
+  baseTierMinQuantities: number[] = [],
+): ProductQuantityRule {
+  const skuKey = resolveSkuKey(input);
+  const baseRule = skuKey
+    ? SKU_QUANTITY_RULES[skuKey]
+    : {
+        sku: input.sku ?? null,
+        minQuantity: 1000,
+        step: 1000,
+        moqLabel: '1k',
+        unitLabel: 'unit',
+      };
+
+  const validTiers = baseTierMinQuantities.filter((qty) => Number.isFinite(qty) && qty > 0);
+  if (validTiers.length > 0) {
+    const minQuantity = Math.min(...validTiers);
+    const step = minQuantity >= 1000 ? 1000 : 500;
+    return {
+      ...baseRule,
+      minQuantity,
+      step,
+      moqLabel: formatMoqLabel(minQuantity),
+    };
+  }
+
+  if (
+    typeof input.minQuantity === 'number' &&
+    input.minQuantity > 0 &&
+    typeof input.quantityStep === 'number' &&
+    input.quantityStep > 0
+  ) {
+    return {
+      ...baseRule,
+      minQuantity: input.minQuantity,
+      step: input.quantityStep,
+      moqLabel: formatMoqLabel(input.minQuantity),
+    };
+  }
+
+  return baseRule;
+}
+
+/**
+ * Validate that quantity satisfies product MOQ and increment rules.
+ */
+export function validateQuantityForRule(
+  quantity: number,
+  rule: ProductQuantityRule,
+): { valid: true } | { valid: false; error: string } {
+  if (!Number.isInteger(quantity) || quantity < rule.minQuantity || quantity % rule.step !== 0) {
+    return {
+      valid: false,
+      error: `Quantity must be at least ${rule.minQuantity} and in multiples of ${rule.step}`,
+    };
+  }
+
+  return { valid: true };
+}

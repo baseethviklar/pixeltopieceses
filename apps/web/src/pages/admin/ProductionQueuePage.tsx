@@ -58,6 +58,7 @@ interface OrderItem {
   totalPrice: string | number;
   options: Record<string, any>;
   artworkFileId: string;
+  backArtworkFileId?: string | null;
   printPdfFileId?: string | null;
   preflightReport?: PreflightReport | null;
 }
@@ -1350,8 +1351,21 @@ export default function ProductionQueuePage() {
                               className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-xs hover:shadow-emerald-900/30 transition-all"
                             >
                               <Download className="w-3.5 h-3.5" />
-                              <span>Download Hi-Res for CTP</span>
+                              <span>{item.backArtworkFileId ? 'Front CTP PNG' : 'Download Hi-Res for CTP'}</span>
                             </a>
+
+                            {item.backArtworkFileId && (
+                              <a
+                                href={`/api/v1/uploads/${item.backArtworkFileId}`}
+                                download={`PXP_CTP_${order.orderNumber}_${item.id}_BACK.png`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold shadow-xs hover:shadow-emerald-900/30 transition-all"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                                <span>Back CTP PNG</span>
+                              </a>
+                            )}
 
                             {/* Download Print-Ready PDF Button */}
                             <a

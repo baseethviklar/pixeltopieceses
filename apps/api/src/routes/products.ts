@@ -1,6 +1,10 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { PrismaClient, ProductCategory } from '@prisma/client';
+import {
+  getProductQuantityRule,
+  validateQuantityForRule,
+} from '../utils/quantityRules';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -128,17 +132,25 @@ router.post('/:slug/calculate', async (req: Request, res: Response): Promise<voi
     }
 
     const baseTiers = product.quantityTiers.filter((t) => t.variant_option_id === null);
-
-    // Quantity MUST exactly match a known min_quantity
-    const exactBaseTier = baseTiers.find((t) => t.min_quantity === quantity);
-
-    if (!exactBaseTier) {
-      const allowedQuantities = baseTiers.map((t) => t.min_quantity).sort((a, b) => a - b);
-      res.status(400).json({ error: `Invalid quantity. Allowed quantities are: ${allowedQuantities.join(', ')}` });
+    if (baseTiers.length === 0) {
+      res.status(400).json({ error: 'No pricing tiers configured for product' });
       return;
     }
 
-    const baseTier = exactBaseTier;
+    const rule = getProductQuantityRule(
+      { sku: product.sku, slug: product.slug, category: product.category },
+      baseTiers.map((t) => t.min_quantity),
+    );
+    const validation = validateQuantityForRule(quantity, rule);
+    if (!validation.valid) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    const sortedTiers = [...baseTiers].sort((a, b) => b.min_quantity - a.min_quantity);
+    const baseTier =
+      sortedTiers.find((t) => quantity >= t.min_quantity) ||
+      sortedTiers[sortedTiers.length - 1];
 
     let unitPrice = Number(baseTier.unit_price);
     const breakdown: Record<string, number> = {

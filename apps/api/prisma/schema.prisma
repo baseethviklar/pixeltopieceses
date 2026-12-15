@@ -139,9 +139,10 @@ model OrderItem {
   quantity        Int
   unitPrice       Decimal  @map("unit_price") @db.Decimal(10, 2)
   totalPrice      Decimal  @map("total_price") @db.Decimal(10, 2)
-  options         Json
-  artworkFileId   String   @map("artwork_file_id")
-  preflightReport Json?    @map("preflight_report")
+  options           Json
+  artworkFileId     String   @map("artwork_file_id")
+  backArtworkFileId String?  @map("back_artwork_file_id")
+  preflightReport   Json?    @map("preflight_report")
   printPdfFileId  String?  @map("print_pdf_file_id")
 
   order           Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)

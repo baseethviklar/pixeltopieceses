@@ -36,6 +36,7 @@ interface OrderDetail {
     totalPrice: number;
     options: Record<string, string>;
     artworkFileId: string;
+    backArtworkFileId?: string | null;
   }>;
   address?: {
     street: string;
@@ -180,7 +181,7 @@ export default function OrderConfirmedPage() {
                         {item.quantity.toLocaleString()} units &bull; &#8377;{item.unitPrice.toFixed(2)}/card
                       </span>
                     </div>
-                    <div className="mt-2 text-[11px] text-gray-500 flex items-center gap-1.5">
+                    <div className="mt-2 text-[11px] text-gray-500 flex flex-wrap items-center gap-1.5">
                       <FileText className="w-3.5 h-3.5 text-emerald-600" />
                       <span>Artwork ID: {item.artworkFileId.substring(0, 16)}...</span>
                       <a 
@@ -189,8 +190,18 @@ export default function OrderConfirmedPage() {
                         rel="noopener noreferrer"
                         className="text-emerald-700 font-bold hover:underline inline-flex items-center gap-0.5 ml-1"
                       >
-                        Inspect Proof <ExternalLink className="w-2.5 h-2.5" />
+                        {item.backArtworkFileId ? 'Inspect Front' : 'Inspect Proof'} <ExternalLink className="w-2.5 h-2.5" />
                       </a>
+                      {item.backArtworkFileId && (
+                        <a
+                          href={`/api/v1/uploads/${item.backArtworkFileId}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-emerald-700 font-bold hover:underline inline-flex items-center gap-0.5 ml-2"
+                        >
+                          Inspect Back <ExternalLink className="w-2.5 h-2.5" />
+                        </a>
+                      )}
                     </div>
                   </div>
 

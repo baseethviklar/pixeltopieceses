@@ -104,6 +104,37 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
             console.error('[Preflight Inspection Error during Order Creation]', e);
           }
         }
+        if (it.backArtworkFileId) {
+          try {
+            const backReport = await preflightService.inspectArtwork(it.backArtworkFileId, productSku);
+            if (preflightReport) {
+              preflightReport = {
+                ...preflightReport,
+                backStatus: backReport.status,
+                backDpi: backReport.dpi,
+                backBleedCompliant: backReport.bleedCompliant,
+                warnings: [
+                  ...preflightReport.warnings,
+                  ...backReport.warnings.map((w) => `Back side: ${w}`),
+                ],
+                errors: [
+                  ...preflightReport.errors,
+                  ...backReport.errors.map((err) => `Back side: ${err}`),
+                ],
+                status:
+                  preflightReport.status === 'FAILED' || backReport.status === 'FAILED'
+                    ? 'FAILED'
+                    : preflightReport.status === 'WARNING' || backReport.status === 'WARNING'
+                      ? 'WARNING'
+                      : 'PASSED',
+              } as any;
+            } else {
+              preflightReport = backReport;
+            }
+          } catch (e) {
+            console.error('[Back Side Preflight Inspection Error during Order Creation]', e);
+          }
+        }
         return {
           productId: it.productId,
           productName: it.productName,
@@ -113,6 +144,7 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
           totalPrice: it.total,
           options: it.options,
           artworkFileId: it.artworkFileId,
+          backArtworkFileId: it.backArtworkFileId || null,
           preflightReport: preflightReport ? (preflightReport as any) : undefined,
         };
       })
@@ -284,7 +316,7 @@ router.post('/:orderId/simulate-payment', async (req: Request, res: Response): P
     const itemsTable = updatedOrder.items
       .map(
         (it) =>
-          `- ${it.productName} (${it.quantity.toLocaleString()} units) @ ₹${Number(it.unitPrice).toFixed(2)}/card: ₹${Number(it.totalPrice).toFixed(2)} [Proof: ${it.artworkFileId}]`
+          `- ${it.productName} (${it.quantity.toLocaleString()} units) @ ₹${Number(it.unitPrice).toFixed(2)}/card: ₹${Number(it.totalPrice).toFixed(2)} [Proof: ${it.artworkFileId}${it.backArtworkFileId ? ` | Back Proof: ${it.backArtworkFileId}` : ''}]`
       )
       .join('\n');
 
@@ -406,6 +438,7 @@ router.get('/my-orders', requireAuth, async (req: Request, res: Response): Promi
           totalPrice: Number(it.totalPrice),
           options: it.options,
           artworkFileId: it.artworkFileId,
+          backArtworkFileId: it.backArtworkFileId || null,
           printPdfFileId: (it as any).printPdfFileId || null,
           preflightReport: it.preflightReport,
         })),
@@ -481,6 +514,7 @@ router.get('/:orderId', async (req: Request, res: Response): Promise<void> => {
         totalPrice: Number(it.totalPrice),
         options: it.options,
         artworkFileId: it.artworkFileId,
+        backArtworkFileId: it.backArtworkFileId || null,
         printPdfFileId: (it as any).printPdfFileId || null,
         preflightReport: it.preflightReport,
       })),

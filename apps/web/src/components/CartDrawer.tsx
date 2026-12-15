@@ -11,10 +11,13 @@ import {
   ArrowRight, 
   ShieldCheck, 
   Sparkles, 
-  Loader2 
+  Loader2,
+  PenTool
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import type { CartItem } from '../context/CartContext';
+import { loadDesignByFileId } from '../features/design-editor/designStorage';
+import { getProductQuantityRule } from '../utils/quantityRules';
 
 export default function CartDrawer() {
   const { 
@@ -24,7 +27,8 @@ export default function CartDrawer() {
     closeDrawer, 
     updateQuantity, 
     removeItem, 
-    actionLoading 
+    actionLoading,
+    error: cartError,
   } = useCart();
   
   const navigate = useNavigate();
@@ -109,6 +113,11 @@ export default function CartDrawer() {
 
           {/* Body */}
           <div className="flex-1 overflow-y-auto p-6 space-y-4">
+            {cartError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+                {cartError}
+              </div>
+            )}
             {items.length === 0 ? (
               /* Empty State */
               <div className="h-full flex flex-col items-center justify-center text-center py-12 px-4">
@@ -137,6 +146,11 @@ export default function CartDrawer() {
                   const shapeOption = item.options.shape 
                     ? item.options.shape.charAt(0).toUpperCase() + item.options.shape.slice(1)
                     : 'Standard';
+                  const savedDesign = loadDesignByFileId(item.artworkFileId);
+                  const backFileId = item.backArtworkFileId || savedDesign?.backFileId || null;
+                  const canEditInStudio = Boolean(savedDesign || isImageArtwork(item.artworkFileId));
+                  const editHref = `/category/${item.category}/${item.productSlug}?designId=${encodeURIComponent(item.artworkFileId)}${backFileId ? `&backId=${encodeURIComponent(backFileId)}` : ''}`;
+                  const quantityRule = getProductQuantityRule(item);
 
                   return (
                     <div 
@@ -154,7 +168,7 @@ export default function CartDrawer() {
                               Shape: {shapeOption}
                             </span>
                             <span className="text-[11px] text-gray-400 font-medium">
-                              MOQ: 1k
+                              MOQ: {quantityRule.moqLabel}
                             </span>
                           </div>
                         </div>
@@ -187,7 +201,7 @@ export default function CartDrawer() {
                           )}
                           <div className="truncate">
                             <span className="text-[11px] font-bold text-gray-800 block truncate">
-                              Print-Ready Artwork
+                              {backFileId ? 'Front & Back Artwork' : 'Print-Ready Artwork'}
                             </span>
                             <span className="text-[10px] text-emerald-700 flex items-center gap-1 font-medium">
                               <ShieldCheck className="w-3 h-3 text-emerald-600" />
@@ -196,28 +210,55 @@ export default function CartDrawer() {
                           </div>
                         </div>
 
-                        <a
-                          href={`/api/v1/uploads/${item.artworkFileId}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-[10px] text-gray-500 hover:text-emerald-700 font-semibold inline-flex items-center gap-1 shrink-0 ml-2"
-                        >
-                          View <ExternalLink className="w-2.5 h-2.5" />
-                        </a>
+                        <div className="flex items-center gap-2 shrink-0 ml-2">
+                          {canEditInStudio && (
+                            <Link
+                              to={editHref}
+                              onClick={closeDrawer}
+                              className="text-[10px] text-emerald-700 hover:text-emerald-900 font-bold inline-flex items-center gap-1"
+                            >
+                              <PenTool className="w-2.5 h-2.5" />
+                              Edit
+                            </Link>
+                          )}
+                          <a
+                            href={`/api/v1/uploads/${item.artworkFileId}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[10px] text-gray-500 hover:text-emerald-700 font-semibold inline-flex items-center gap-1"
+                          >
+                            {backFileId ? 'Front' : 'View'} <ExternalLink className="w-2.5 h-2.5" />
+                          </a>
+                          {backFileId && (
+                            <a
+                              href={`/api/v1/uploads/${backFileId}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[10px] text-gray-500 hover:text-emerald-700 font-semibold inline-flex items-center gap-1"
+                            >
+                              Back <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                          )}
+                        </div>
                       </div>
 
                       {/* Bottom Row: Stepper & Pricing */}
                       <div className="flex items-center justify-between pt-1 border-t border-gray-100">
-                        {/* Quantity Stepper (+1,000 / -1,000) */}
+                        {/* Product-Specific Quantity Stepper */}
                         <div className="flex items-center gap-2">
                           <div className="flex items-center border border-gray-200 rounded-lg overflow-hidden bg-white shadow-2xs">
                             <button
                               type="button"
-                              onClick={() => updateQuantity(item.id, item.quantity - 1000)}
-                              disabled={actionLoading || item.quantity <= 1000}
+                              onClick={() =>
+                                void updateQuantity(
+                                  item.id,
+                                  Math.max(quantityRule.minQuantity, item.quantity - quantityRule.step),
+                                ).catch(() => {})
+                              }
+                              disabled={actionLoading || item.quantity <= quantityRule.minQuantity}
                               className="w-7 h-7 flex items-center justify-center text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent transition-colors text-xs"
-                              title="Decrease 1,000 units"
-                              aria-label="Decrease quantity by 1,000"
+                              title={`Decrease ${quantityRule.step.toLocaleString()} units`}
+                              aria-label={`Decrease quantity by ${quantityRule.step.toLocaleString()}`}
                             >
                               <Minus className="w-3 h-3" />
                             </button>
@@ -226,11 +267,13 @@ export default function CartDrawer() {
                             </span>
                             <button
                               type="button"
-                              onClick={() => updateQuantity(item.id, item.quantity + 1000)}
+                              onClick={() =>
+                                void updateQuantity(item.id, item.quantity + quantityRule.step).catch(() => {})
+                              }
                               disabled={actionLoading}
                               className="w-7 h-7 flex items-center justify-center text-gray-600 hover:bg-gray-100 disabled:opacity-30 transition-colors text-xs"
-                              title="Increase 1,000 units"
-                              aria-label="Increase quantity by 1,000"
+                              title={`Increase ${quantityRule.step.toLocaleString()} units`}
+                              aria-label={`Increase quantity by ${quantityRule.step.toLocaleString()}`}
                             >
                               <Plus className="w-3 h-3" />
                             </button>
@@ -246,7 +289,7 @@ export default function CartDrawer() {
                             &#8377;{item.total.toLocaleString(undefined, { minimumFractionDigits: 2 })}
                           </span>
                           <span className="text-[10px] text-gray-500 font-medium">
-                            &#8377;{item.unitPrice.toFixed(2)}/card
+                            &#8377;{item.unitPrice.toFixed(2)}/{quantityRule.unitLabel}
                           </span>
                         </div>
                       </div>

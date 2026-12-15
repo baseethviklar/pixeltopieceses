@@ -13,10 +13,13 @@ import {
   Sparkles,
   Loader2,
   Printer,
-  Info
+  Info,
+  PenTool
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import type { CartItem } from '../context/CartContext';
+import { loadDesignByFileId } from '../features/design-editor/designStorage';
+import { getProductQuantityRule } from '../utils/quantityRules';
 
 export default function CartPage() {
   const { 
@@ -26,7 +29,8 @@ export default function CartPage() {
     actionLoading, 
     updateQuantity, 
     removeItem, 
-    clearCart 
+    clearCart,
+    error: cartError,
   } = useCart();
   
   const navigate = useNavigate();
@@ -111,6 +115,11 @@ export default function CartPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left Column: Cart Items Table */}
         <div className="lg:col-span-8 space-y-4">
+          {cartError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+              {cartError}
+            </div>
+          )}
           <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-xs">
             {/* Desktop Table Header */}
             <div className="hidden md:grid grid-cols-12 gap-4 px-6 py-4 bg-gray-50 border-b border-gray-200 text-[11px] font-bold uppercase tracking-wider text-gray-500">
@@ -126,6 +135,11 @@ export default function CartPage() {
                 const shapeOption = item.options.shape 
                   ? item.options.shape.charAt(0).toUpperCase() + item.options.shape.slice(1)
                   : 'Standard';
+                const savedDesign = loadDesignByFileId(item.artworkFileId);
+                const backFileId = item.backArtworkFileId || savedDesign?.backFileId || null;
+                const canEditInStudio = Boolean(savedDesign || isImageArtwork(item.artworkFileId));
+                const editHref = `/category/${item.category}/${item.productSlug}?designId=${encodeURIComponent(item.artworkFileId)}${backFileId ? `&backId=${encodeURIComponent(backFileId)}` : ''}`;
+                const quantityRule = getProductQuantityRule(item);
 
                 return (
                   <div key={item.id} className="p-5 sm:p-6 hover:bg-gray-50/50 transition-colors">
@@ -173,7 +187,7 @@ export default function CartPage() {
                             )}
                             <div className="truncate">
                               <span className="text-[11px] font-bold text-gray-800 block truncate">
-                                Artwork: {item.artworkFileId.substring(0, 14)}...
+                                {backFileId ? 'Front + Back Proof' : `Artwork: ${item.artworkFileId.substring(0, 14)}...`}
                               </span>
                               <span className="text-[10px] text-emerald-700 flex items-center gap-1 font-medium">
                                 <ShieldCheck className="w-3 h-3 text-emerald-600" />
@@ -182,14 +196,35 @@ export default function CartPage() {
                             </div>
                           </div>
 
-                          <a
-                            href={`/api/v1/uploads/${item.artworkFileId}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-[10px] text-emerald-700 hover:text-emerald-800 font-bold inline-flex items-center gap-1 shrink-0"
-                          >
-                            Inspect <ExternalLink className="w-2.5 h-2.5" />
-                          </a>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {canEditInStudio && (
+                              <Link
+                                to={editHref}
+                                className="text-[10px] text-emerald-700 hover:text-emerald-900 font-bold inline-flex items-center gap-1"
+                              >
+                                <PenTool className="w-2.5 h-2.5" />
+                                Edit
+                              </Link>
+                            )}
+                            <a
+                              href={`/api/v1/uploads/${item.artworkFileId}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[10px] text-emerald-700 hover:text-emerald-800 font-bold inline-flex items-center gap-1"
+                            >
+                              {backFileId ? 'Front' : 'Inspect'} <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                            {backFileId && (
+                              <a
+                                href={`/api/v1/uploads/${backFileId}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[10px] text-emerald-700 hover:text-emerald-800 font-bold inline-flex items-center gap-1"
+                              >
+                                Back <ExternalLink className="w-2.5 h-2.5" />
+                              </a>
+                            )}
+                          </div>
                         </div>
                       </div>
 
@@ -198,10 +233,16 @@ export default function CartPage() {
                         <div className="flex items-center border border-gray-200 rounded-lg overflow-hidden bg-white shadow-2xs">
                           <button
                             type="button"
-                            onClick={() => updateQuantity(item.id, item.quantity - 1000)}
-                            disabled={actionLoading || item.quantity <= 1000}
+                            onClick={() =>
+                              void updateQuantity(
+                                item.id,
+                                Math.max(quantityRule.minQuantity, item.quantity - quantityRule.step),
+                              ).catch(() => {})
+                            }
+                            disabled={actionLoading || item.quantity <= quantityRule.minQuantity}
                             className="w-8 h-8 flex items-center justify-center text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
-                            title="Decrease 1,000 units"
+                            title={`Decrease ${quantityRule.step.toLocaleString()} units`}
+                            aria-label={`Decrease quantity by ${quantityRule.step.toLocaleString()}`}
                           >
                             <Minus className="w-3.5 h-3.5" />
                           </button>
@@ -210,16 +251,19 @@ export default function CartPage() {
                           </span>
                           <button
                             type="button"
-                            onClick={() => updateQuantity(item.id, item.quantity + 1000)}
+                            onClick={() =>
+                              void updateQuantity(item.id, item.quantity + quantityRule.step).catch(() => {})
+                            }
                             disabled={actionLoading}
                             className="w-8 h-8 flex items-center justify-center text-gray-600 hover:bg-gray-100 disabled:opacity-30 transition-colors"
-                            title="Increase 1,000 units"
+                            title={`Increase ${quantityRule.step.toLocaleString()} units`}
+                            aria-label={`Increase quantity by ${quantityRule.step.toLocaleString()}`}
                           >
                             <Plus className="w-3.5 h-3.5" />
                           </button>
                         </div>
                         <span className="text-[10px] text-gray-400 mt-1">
-                          Step: &plusmn;1,000 units
+                          MOQ: {quantityRule.moqLabel} &bull; Step: &plusmn;{quantityRule.step.toLocaleString()} units
                         </span>
                       </div>
 
@@ -229,7 +273,7 @@ export default function CartPage() {
                         <span className="text-xs font-semibold text-gray-700">
                           &#8377;{item.unitPrice.toFixed(2)}
                         </span>
-                        <span className="text-[10px] text-gray-400 block">/card</span>
+                        <span className="text-[10px] text-gray-400 block">/{quantityRule.unitLabel}</span>
                       </div>
 
                       {/* Total & Desktop Remove */}
