@@ -541,8 +541,11 @@ async function handleImpositionCalculate(req: Request, res: Response): Promise<v
     for (const order of orders) {
       for (const item of order.items) {
         const itemSubstrate = extractItemSubstrate(item);
-        const profile = resolveDimensionProfile(item.sku);
         const options = (typeof item.options === 'object' && item.options !== null ? item.options : {}) as Record<string, any>;
+        const profile = resolveDimensionProfile(item.sku, {
+          size: typeof options.size === 'string' ? options.size : undefined,
+          bindingEdge: typeof options.bindingEdge === 'string' ? options.bindingEdge : undefined,
+        });
 
         candidateItems.push({
           orderId: order.id,

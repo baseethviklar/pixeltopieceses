@@ -55,7 +55,10 @@ export class PdfGeneratorService {
     const { artworkFileId, sku, orderNumber = 'PXP-SAMPLE', customerName, options } = params;
 
     // 1. Resolve product profile specifications
-    const profile: ProductDimensionProfile = resolveDimensionProfile(sku);
+    const profile: ProductDimensionProfile = resolveDimensionProfile(sku, {
+      size: typeof options?.size === 'string' ? options.size : undefined,
+      bindingEdge: typeof options?.bindingEdge === 'string' ? options.bindingEdge : undefined,
+    });
     const trimW = profile.trimWidthMm;
     const trimH = profile.trimHeightMm;
     const bleedMm = profile.bleedMm || 3.0;

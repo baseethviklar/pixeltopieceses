@@ -38,6 +38,7 @@ import type {
   EditorDocument,
   EditorSavePayload,
   PreflightSummary,
+  ProductDimensions,
 } from '../features/design-editor/types';
 
 const DesignEditorModal = lazy(
@@ -209,6 +210,10 @@ export default function ProductDetailPage() {
     if (designIdParam) {
       const savedRecord = loadDesignByFileId(designIdParam);
       if (savedRecord && savedRecord.document.productSlug === product.slug) {
+        if (product.sku === 'BILL_BOOK' && savedRecord.document.dimensions) {
+          const docSize = savedRecord.document.dimensions.trimWidthMm >= 200 ? 'a4' : 'a5';
+          setSelectedOptions((prev) => ({ ...prev, size: docSize }));
+        }
         const resolvedBackId = savedRecord.backFileId || backIdParam || null;
         setEditorDocument(savedRecord.document);
         setFallbackArtwork(null);
@@ -259,7 +264,7 @@ export default function ProductDetailPage() {
 
     if (openEditorParam === '1' || openEditorParam === 'true') {
       const draft = loadDesignDraft(product.slug);
-      if (draft) {
+      if (draft && doesDocumentMatchDimensions(draft.document, activeDimensions)) {
         setEditorDocument(draft.document);
       }
       setIsEditorOpen(true);
@@ -382,12 +387,46 @@ export default function ProductDetailPage() {
     }
   };
 
+  const doesDocumentMatchDimensions = (
+    doc: EditorDocument | null | undefined,
+    dims: ProductDimensions,
+  ): boolean => {
+    if (!doc?.dimensions) return true;
+    return (
+      Math.abs(doc.dimensions.trimWidthMm - dims.trimWidthMm) < 0.5 &&
+      Math.abs(doc.dimensions.trimHeightMm - dims.trimHeightMm) < 0.5
+    );
+  };
+
+  const clearArtworkAttachment = (reasonMessage?: string) => {
+    setUploadedFile(null);
+    if (localPreviewUrl && localPreviewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(localPreviewUrl);
+    }
+    setLocalPreviewUrl(null);
+    setIsProofApproved(false);
+    setEditorDocument(null);
+    setFallbackArtwork(null);
+    setBackArtwork(null);
+    setEditorPreflight(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (reasonMessage) {
+      setToastMessage(reasonMessage);
+      setTimeout(() => setToastMessage(null), 5000);
+    }
+  };
+
   const handleOpenEditor = () => {
     if (!product) return;
     if (!editorDocument) {
       const draft = loadDesignDraft(product.slug);
-      if (draft) {
+      if (draft && doesDocumentMatchDimensions(draft.document, activeDimensions)) {
         setEditorDocument(draft.document);
+      } else if (draft) {
+        setToastMessage(
+          `Saved draft dimensions (${draft.document.dimensions.trimWidthMm}×${draft.document.dimensions.trimHeightMm} mm) do not match selected size. Starting a fresh canvas.`,
+        );
+        setTimeout(() => setToastMessage(null), 5000);
       }
     }
     setUploadError(null);
@@ -933,9 +972,15 @@ export default function ProductDetailPage() {
                           <button
                             key={opt.value}
                             type="button"
-                            onClick={() =>
-                              setSelectedOptions((prev) => ({ ...prev, size: opt.value }))
-                            }
+                            onClick={() => {
+                              if (opt.value === billBookSize) return;
+                              setSelectedOptions((prev) => ({ ...prev, size: opt.value }));
+                              if (uploadedFile || editorDocument || fallbackArtwork || backArtwork) {
+                                clearArtworkAttachment(
+                                  `Book size changed to ${opt.value.toUpperCase()}. Please re-upload or redesign artwork for the new dimensions.`,
+                                );
+                              }
+                            }}
                             className={`p-3.5 rounded-xl text-left border transition-all flex flex-col justify-between ${
                               isSelected
                                 ? 'bg-emerald-50/60 border-emerald-600 ring-2 ring-emerald-600/20 shadow-xs'
