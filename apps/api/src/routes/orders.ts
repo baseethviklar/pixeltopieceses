@@ -97,9 +97,13 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
           console.error('[Error resolving product SKU for order item]', e);
         }
 
-        if (it.artworkFileId) {
+        if (it.artworkFileId && it.artworkFileId !== 'NO_ARTWORK_REQUIRED' && productSku !== 'SAMPLE_KIT') {
           try {
-            preflightReport = await preflightService.inspectArtwork(it.artworkFileId, productSku);
+            const opts = (it.options || {}) as Record<string, string>;
+            preflightReport = await preflightService.inspectArtwork(it.artworkFileId, productSku, {
+              size: opts.size,
+              bindingEdge: opts.bindingEdge,
+            });
           } catch (e) {
             console.error('[Preflight Inspection Error during Order Creation]', e);
           }

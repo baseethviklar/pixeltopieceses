@@ -38,13 +38,25 @@ const CATEGORY_TITLES: Record<string, { title: string; subtitle: string }> = {
     title: 'Marketing Flyers & Leaflets',
     subtitle: 'High-impact full-color promotional flyers on premium gloss and art paper stocks, engineered for wholesale distribution.',
   },
+  marketing: {
+    title: 'Direct Marketing & Brochures',
+    subtitle: 'High-impact tri-fold brochures and promotional print collateral on calibrated 170 and 250 GSM art papers.',
+  },
   envelopes: {
     title: 'Executive Envelopes',
     subtitle: 'DL business envelopes with peel & seal adhesive strips and optional address window die-cuts.',
   },
   packaging_labels: {
     title: 'Packaging & Labels',
-    subtitle: 'Custom product packaging boxes, die-cut roll labels, and precision product seals.',
+    subtitle: 'Custom waterproof PVC vinyl stickers, chromo labels, and heavyweight A6 thank-you insert cards for D2C brands.',
+  },
+  events_invitations: {
+    title: 'Events & Invitations',
+    subtitle: 'Luxury heavyweight wedding and event invitations on textured and metallic stocks with optional gold foil.',
+  },
+  sample_kits: {
+    title: 'Paper & Finish Sample Kits',
+    subtitle: 'Physical swatch packs featuring our 350 GSM artboard, velvet matte, textured invite stock, and vinyl stickers.',
   },
 };
 

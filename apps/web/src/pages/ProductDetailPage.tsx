@@ -16,7 +16,12 @@ import {
   Mail,
   Printer,
   Eye,
-  PenTool
+  PenTool,
+  BookOpen,
+  Tag,
+  HeartHandshake,
+  PackageCheck,
+  ReceiptText
 } from 'lucide-react';
 import { ProofingModal } from '../components/ProofingModal';
 import {
@@ -74,6 +79,11 @@ interface ProductDetail {
     safety_margin_mm?: string | number;
     substrate?: string;
     finishes?: string[];
+    requiresArtwork?: boolean;
+    fixedQuantity?: number;
+    unit_weight_g?: number;
+    binding_margin_mm?: string | number;
+    defaultOptions?: Record<string, string>;
   };
   variants: VariantOption[];
   quantityTiers: QuantityTier[];
@@ -83,6 +93,11 @@ interface CalculationResult {
   unit_price: number;
   total: number;
   breakdown: Record<string, number>;
+  unit_weight_g?: number;
+  total_weight_g?: number;
+  setsPerBook?: number;
+  copyMultiplier?: number;
+  totalSheets?: number;
 }
 
 export default function ProductDetailPage() {
@@ -147,8 +162,10 @@ export default function ProductDetailPage() {
         if (isMounted) {
           setProduct(data);
 
-          // Initialize default options from variants
-          const defaults: Record<string, string> = {};
+          // Initialize default options from variants or spec.defaultOptions (e.g. BILL_BOOK)
+          const defaults: Record<string, string> = {
+            ...(data.spec?.defaultOptions || {}),
+          };
           data.variants.forEach((v) => {
             if (!defaults[v.axis]) {
               defaults[v.axis] = v.value;
@@ -251,7 +268,20 @@ export default function ProductDetailPage() {
 
   // 2. Live Calculation Trigger
   useEffect(() => {
-    if (!product || Object.keys(selectedOptions).length === 0) return;
+    if (
+      !product ||
+      ((product.variants.length > 0 || product.sku === 'BILL_BOOK') &&
+        Object.keys(selectedOptions).length === 0)
+    ) {
+      return;
+    }
+    if (
+      product.sku === 'BILL_BOOK' &&
+      selectedOptions.startingSerialNumber !== undefined &&
+      !/^\d{1,8}$/.test(selectedOptions.startingSerialNumber)
+    ) {
+      return;
+    }
 
     let isMounted = true;
     setCalculating(true);
@@ -403,17 +433,27 @@ export default function ProductDetailPage() {
   };
 
   const handleAddToCart = async () => {
-    if (!uploadedFile) {
+    if (!product) return;
+
+    const requiresArtwork = product.spec?.requiresArtwork !== false;
+    if (requiresArtwork && !uploadedFile) {
       setToastMessage('Please upload your print-ready artwork file before adding to cart.');
       setTimeout(() => setToastMessage(null), 4000);
       return;
     }
 
-    if (!product) return;
-
     const qtyValidation = validateProductQuantity(quantity, quantityRule);
     if (!qtyValidation.valid) {
       setToastMessage(qtyValidation.error);
+      setTimeout(() => setToastMessage(null), 4000);
+      return;
+    }
+
+    if (
+      product.sku === 'BILL_BOOK' &&
+      !/^\d{1,8}$/.test(selectedOptions.startingSerialNumber || '001')
+    ) {
+      setToastMessage('Starting serial number must be 1 to 8 digits (e.g. 001).');
       setTimeout(() => setToastMessage(null), 4000);
       return;
     }
@@ -423,7 +463,7 @@ export default function ProductDetailPage() {
         productId: product.id,
         quantity,
         options: selectedOptions,
-        artworkFileId: uploadedFile.fileId,
+        artworkFileId: uploadedFile?.fileId || 'NO_ARTWORK_REQUIRED',
         backArtworkFileId: backArtwork?.fileId || null,
       });
       setToastMessage(`Added ${quantity.toLocaleString()} units to production cart!`);
@@ -501,10 +541,47 @@ export default function ProductDetailPage() {
   const isLetterhead = product.sku === 'LETTERHEAD_A4' || product.category === 'stationery_letterheads';
   const isFlyer = product.sku === 'FLYER_A5' || product.category === 'marketing_flyers';
   const isEnvelope = product.sku === 'ENVELOPE_DL' || product.category === 'envelopes';
+  const isBrochure = product.sku === 'BROCHURE_A4_TRIFOLD';
+  const isSticker = product.sku === 'STICKER_LABEL';
+  const isThankYouCard = product.sku === 'THANK_YOU_CARD_A6';
+  const isWeddingInvite = product.sku === 'WEDDING_INVITE_5X7';
+  const isSampleKit = product.sku === 'SAMPLE_KIT' || product.spec?.requiresArtwork === false;
+  const isBillBook = product.sku === 'BILL_BOOK';
+  const requiresArtwork = product.spec?.requiresArtwork !== false;
+  const fixedQuantity = product.spec?.fixedQuantity;
 
-  const trimText = product.trimWidthMm && product.trimHeightMm
+  const activeDimensions = isBillBook
+    ? {
+        ...getProductDimensions(product, selectedOptions),
+        trimWidthMm: selectedOptions['size'] === 'a4' ? 210 : 148,
+        trimHeightMm: selectedOptions['size'] === 'a4' ? 297 : 210,
+      }
+    : getProductDimensions(product, selectedOptions);
+
+  const trimText = isBillBook
+    ? `${activeDimensions.trimWidthMm} × ${activeDimensions.trimHeightMm} mm`
+    : product.trimWidthMm && product.trimHeightMm
     ? `${product.trimWidthMm} × ${product.trimHeightMm} mm`
     : product.spec?.trim_size_mm || '85 × 55 mm';
+
+  // Bill Book derived helpers
+  const billBookSize = selectedOptions['size'] === 'a4' ? 'a4' : 'a5';
+  const billBookCopyType =
+    selectedOptions['copyType'] === 'single' ||
+    selectedOptions['copyType'] === 'triplicate'
+      ? selectedOptions['copyType']
+      : 'duplicate';
+  const billBookSets = selectedOptions['setsPerBook'] === '50' ? 50 : 100;
+  const billBookMultiplier = billBookCopyType === 'single' ? 1 : billBookCopyType === 'triplicate' ? 3 : 2;
+  const billBookTotalSheets = billBookSets * billBookMultiplier;
+  const billBookBindingEdge = selectedOptions['bindingEdge'] === 'top' ? 'top' : 'left';
+  const rawSerial = (selectedOptions['startingSerialNumber'] || '001').trim();
+  const isSerialValid = /^\d{1,8}$/.test(rawSerial);
+  const serialStartNum = isSerialValid ? parseInt(rawSerial, 10) : 1;
+  const serialEndNum = serialStartNum + quantity * billBookSets - 1;
+  const serialPadWidth = rawSerial.length || 3;
+  const serialRangeStart = String(serialStartNum).padStart(serialPadWidth, '0');
+  const serialRangeEnd = String(serialEndNum).padStart(serialPadWidth, '0');
 
   return (
     <div className="py-10 bg-gray-50 min-h-full">
@@ -597,6 +674,135 @@ export default function ProductDetailPage() {
                       </p>
                     </div>
                   </div>
+                ) : isBrochure ? (
+                  // Tri-Fold Brochure A4 (Landscape 297x210mm folded to DL)
+                  <div className="w-72 h-48 bg-white/10 backdrop-blur-md border border-white/20 text-white p-4 rounded-sm grid grid-cols-3 gap-2 shadow-2xl transition-all duration-300">
+                    {[1, 2, 3].map((panel) => (
+                      <div key={panel} className="border border-dashed border-white/25 rounded-xs p-2 flex flex-col justify-between">
+                        <span className="text-[8px] font-mono text-emerald-300 uppercase">Panel {panel}</span>
+                        {panel === 3 && <BookOpen className="w-3.5 h-3.5 text-emerald-400 self-end" />}
+                      </div>
+                    ))}
+                    <div className="col-span-3 pt-1 flex items-center justify-between text-[10px] text-emerald-100/80">
+                      <span className="font-bold truncate">{product.name}</span>
+                      <span>{selectedOptions['paper'] ? selectedOptions['paper'].toUpperCase() : '170 GSM'}</span>
+                    </div>
+                  </div>
+                ) : isSticker ? (
+                  // Custom Sticker / Label (Square 50x50 / 75x75 mm)
+                  <div className="w-48 h-48 bg-white/10 backdrop-blur-md border-2 border-dashed border-emerald-300/60 text-white p-5 rounded-2xl flex flex-col justify-between shadow-2xl transition-all duration-300">
+                    <div className="flex justify-between items-center">
+                      <span className="text-[9px] font-mono tracking-widest text-emerald-300 uppercase">
+                        Die-Cut &bull; {selectedOptions['shape'] || '50x50mm'}
+                      </span>
+                      <Tag className="w-4 h-4 text-emerald-400" />
+                    </div>
+                    <div className="text-center">
+                      <span className="text-xs font-black tracking-wider text-white uppercase block">High-Adhesion</span>
+                      <span className="text-[10px] text-emerald-200/80">
+                        {selectedOptions['paper'] === 'waterproof_pvc_vinyl' ? 'Waterproof PVC Vinyl' : 'Chromo Label'}
+                      </span>
+                    </div>
+                    <p className="text-[10px] font-bold text-center text-emerald-100/80 truncate">{product.name}</p>
+                  </div>
+                ) : isThankYouCard ? (
+                  // Thank You / Insert Card (A6 105x148mm)
+                  <div className="w-44 h-60 bg-white/10 backdrop-blur-md border border-white/20 text-white p-5 rounded-md flex flex-col justify-between shadow-2xl transition-all duration-300">
+                    <div className="flex justify-between items-center border-b border-white/20 pb-2">
+                      <span className="text-[9px] font-mono tracking-widest text-emerald-300 uppercase">A6 &bull; 105×148 mm</span>
+                      <HeartHandshake className="w-4 h-4 text-emerald-400" />
+                    </div>
+                    <div className="text-center py-4">
+                      <span className="text-sm font-extrabold text-white block">Thank You!</span>
+                      <span className="text-[10px] text-emerald-100/75">D2C Unboxing Insert</span>
+                    </div>
+                    <p className="text-[10px] text-emerald-100/80">
+                      350 GSM &bull; {selectedOptions['finish'] === 'matte_laminated' ? 'Smooth Matte' : 'Writable Uncoated'}
+                    </p>
+                  </div>
+                ) : isWeddingInvite ? (
+                  // Wedding & Event Invite (5x7 in / 127x178mm)
+                  <div className="w-44 h-60 bg-white/10 backdrop-blur-md border border-amber-300/40 text-white p-5 rounded-sm flex flex-col justify-between shadow-2xl transition-all duration-300">
+                    <div className="flex justify-between items-center border-b border-amber-200/30 pb-2">
+                      <span className="text-[9px] font-mono tracking-widest text-amber-200 uppercase">5×7 in &bull; 127×178 mm</span>
+                      <Sparkles className="w-4 h-4 text-amber-300" />
+                    </div>
+                    <div className="text-center py-4">
+                      <span className="text-xs font-black tracking-widest text-amber-200 uppercase block">Luxury Invite</span>
+                      <span className="text-[10px] text-white/75">
+                        {selectedOptions['finish'] === 'gold_foil_envelope' ? 'Gold Foil + Envelope' : 'Standard CMYK'}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-amber-100/80">
+                      {selectedOptions['paper'] === '350gsm_metallic' ? '350 GSM Metallic' : '350 GSM Textured'}
+                    </p>
+                  </div>
+                ) : isBillBook ? (
+                  // Custom Bill Book Preview with 3mm bleed & 12mm binding/perforation margin
+                  <div
+                    className={`bg-white/10 backdrop-blur-md border border-emerald-300/40 text-white rounded-sm flex relative overflow-hidden shadow-2xl transition-all duration-300 ${
+                      billBookSize === 'a4' ? 'w-52 h-72' : 'w-48 h-64'
+                    } ${billBookBindingEdge === 'top' ? 'flex-col' : 'flex-row'}`}
+                  >
+                    {/* 3mm Bleed indicator */}
+                    <div className="absolute inset-1 border border-dashed border-emerald-400/40 pointer-events-none rounded-xs" />
+
+                    {/* 12mm Binding & Perforation Margin */}
+                    <div
+                      className={`bg-emerald-950/70 border-emerald-400/60 flex items-center justify-center shrink-0 ${
+                        billBookBindingEdge === 'top'
+                          ? 'h-8 w-full border-b-2 border-dashed'
+                          : 'w-8 h-full border-r-2 border-dashed'
+                      }`}
+                    >
+                      <span
+                        className={`text-[7px] font-mono uppercase tracking-wider text-emerald-300 whitespace-nowrap ${
+                          billBookBindingEdge === 'left' ? '-rotate-90' : ''
+                        }`}
+                      >
+                        12mm Bind &amp; Perf
+                      </span>
+                    </div>
+
+                    {/* Printable Bill Area */}
+                    <div className="flex-1 p-3.5 flex flex-col justify-between">
+                      <div className="flex items-center justify-between border-b border-white/15 pb-1.5">
+                        <span className="text-[9px] font-mono text-emerald-300 uppercase">
+                          {billBookSize.toUpperCase()} &bull; {billBookCopyType}
+                        </span>
+                        <ReceiptText className="w-3.5 h-3.5 text-emerald-400" />
+                      </div>
+                      <div className="space-y-1.5 my-auto">
+                        <div className="flex justify-between items-center text-[9px] font-mono text-amber-200">
+                          <span>NO.</span>
+                          <span className="bg-amber-400/20 border border-amber-300/40 px-1.5 py-0.5 rounded">
+                            {serialRangeStart}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-3/4 bg-white/30 rounded" />
+                        <div className="h-1.5 w-full bg-white/20 rounded" />
+                        <div className="h-1.5 w-5/6 bg-white/20 rounded" />
+                      </div>
+                      <div className="text-[9px] text-emerald-100/80 border-t border-white/15 pt-1.5">
+                        <div className="font-bold truncate">{billBookSets} Sets ({billBookTotalSheets} Sheets)</div>
+                        <div className="text-[8px] text-emerald-300/80">Tear-off Perforated &bull; +3mm Bleed</div>
+                      </div>
+                    </div>
+                  </div>
+                ) : isSampleKit ? (
+                  // Paper & Finish Sample Kit
+                  <div className="w-56 h-48 bg-white/10 backdrop-blur-md border border-emerald-400/40 text-white p-5 rounded-xl flex flex-col justify-between shadow-2xl transition-all duration-300">
+                    <div className="flex justify-between items-center">
+                      <span className="text-[9px] font-mono tracking-widest text-emerald-300 uppercase">Swatch Pack</span>
+                      <PackageCheck className="w-4 h-4 text-emerald-300" />
+                    </div>
+                    <div className="space-y-1.5 text-[10px] text-emerald-100/85">
+                      <div>&bull; 350 GSM Artboard &amp; Velvet Matte</div>
+                      <div>&bull; Textured &amp; Metallic Invite Stock</div>
+                      <div>&bull; Waterproof PVC Vinyl Stickers</div>
+                    </div>
+                    <p className="text-xs font-extrabold text-emerald-300">₹199 Credited on 1st Order</p>
+                  </div>
                 ) : isEnvelope ? (
                   // DL Envelope Aspect Ratio (Landscape 110x220mm)
                   <div className="w-72 h-36 bg-white/10 backdrop-blur-md border border-white/20 text-white p-4 rounded-sm flex flex-col justify-between shadow-2xl transition-all duration-300">
@@ -663,7 +869,11 @@ export default function ProductDetailPage() {
                 </div>
                 <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
                   <span className="text-gray-400 block text-[10px] uppercase font-bold">Safety Margin</span>
-                  <span className="font-bold text-gray-800">{product.spec?.safety_margin_mm || 3} mm inward</span>
+                  <span className="font-bold text-gray-800">
+                    {isBillBook
+                      ? `12 mm ${billBookBindingEdge} bind`
+                      : `${product.spec?.safety_margin_mm || 3} mm inward`}
+                  </span>
                 </div>
                 <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
                   <span className="text-gray-400 block text-[10px] uppercase font-bold">Color / Resolution</span>
@@ -706,6 +916,275 @@ export default function ProductDetailPage() {
 
             {/* Dynamic Variant Selectors */}
             <div className="bg-white rounded-2xl border border-gray-200 p-6 sm:p-8 shadow-xs space-y-6">
+              {isBillBook && (
+                <div className="space-y-6 border-b border-gray-100 pb-6">
+                  {/* Size */}
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-3">
+                      1. Book Size
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {[
+                        { value: 'a5', label: 'A5 (148 × 210 mm)', sub: 'Standard compact invoice / receipt' },
+                        { value: 'a4', label: 'A4 (210 × 297 mm)', sub: 'Full-size tax invoice / challan' },
+                      ].map((opt) => {
+                        const isSelected = billBookSize === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() =>
+                              setSelectedOptions((prev) => ({ ...prev, size: opt.value }))
+                            }
+                            className={`p-3.5 rounded-xl text-left border transition-all flex flex-col justify-between ${
+                              isSelected
+                                ? 'bg-emerald-50/60 border-emerald-600 ring-2 ring-emerald-600/20 shadow-xs'
+                                : 'bg-white border-gray-200 hover:border-gray-300 hover:bg-gray-50/50'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between mb-1">
+                              <span className="text-xs font-bold text-gray-900">{opt.label}</span>
+                              {isSelected && (
+                                <div className="w-4 h-4 rounded-full bg-emerald-700 text-white flex items-center justify-center">
+                                  <Check className="w-2.5 h-2.5 stroke-[3]" />
+                                </div>
+                              )}
+                            </div>
+                            <span className="text-[10px] text-gray-500">{opt.sub}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Copy Type */}
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-3">
+                      2. Copy Type (Paper &amp; NCR Copies)
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      {[
+                        {
+                          value: 'single',
+                          label: 'Single Copy (1+0)',
+                          sub: '70 GSM Maplitho (White), all sheets perforated',
+                          defaultSets: '100',
+                        },
+                        {
+                          value: 'duplicate',
+                          label: 'Duplicate (1+1)',
+                          sub: 'Carbonless NCR (~55 GSM: White + Yellow)',
+                          defaultSets: '100',
+                        },
+                        {
+                          value: 'triplicate',
+                          label: 'Triplicate (1+2)',
+                          sub: 'Carbonless NCR (~55 GSM: White + Pink + Yellow)',
+                          defaultSets: '50',
+                        },
+                      ].map((opt) => {
+                        const isSelected = billBookCopyType === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() =>
+                              setSelectedOptions((prev) => ({
+                                ...prev,
+                                copyType: opt.value,
+                                setsPerBook: opt.defaultSets,
+                              }))
+                            }
+                            className={`p-3.5 rounded-xl text-left border transition-all flex flex-col justify-between ${
+                              isSelected
+                                ? 'bg-emerald-50/60 border-emerald-600 ring-2 ring-emerald-600/20 shadow-xs'
+                                : 'bg-white border-gray-200 hover:border-gray-300 hover:bg-gray-50/50'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between mb-1">
+                              <span className="text-xs font-bold text-gray-900">{opt.label}</span>
+                              {isSelected && (
+                                <div className="w-4 h-4 rounded-full bg-emerald-700 text-white flex items-center justify-center">
+                                  <Check className="w-2.5 h-2.5 stroke-[3]" />
+                                </div>
+                              )}
+                            </div>
+                            <span className="text-[10px] text-gray-500 leading-snug">{opt.sub}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Bills / Sets per Book */}
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-3">
+                      3. Bills / Sets per Book
+                    </label>
+                    <div className="grid grid-cols-2 gap-3">
+                      {[
+                        { value: '50', label: '50 Sets' },
+                        { value: '100', label: '100 Sets' },
+                      ].map((opt) => {
+                        const isSelected = String(billBookSets) === opt.value;
+                        const showStandardTag = billBookCopyType === 'triplicate' && opt.value === '50';
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() =>
+                              setSelectedOptions((prev) => ({ ...prev, setsPerBook: opt.value }))
+                            }
+                            className={`p-3.5 rounded-xl text-left border transition-all flex items-center justify-between ${
+                              isSelected
+                                ? 'bg-emerald-50/60 border-emerald-600 ring-2 ring-emerald-600/20 shadow-xs'
+                                : 'bg-white border-gray-200 hover:border-gray-300 hover:bg-gray-50/50'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-bold text-gray-900">{opt.label}</span>
+                              {showStandardTag && (
+                                <span className="text-[9px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full border border-amber-200">
+                                  Standard: 50 sets
+                                </span>
+                              )}
+                            </div>
+                            {isSelected && (
+                              <div className="w-4 h-4 rounded-full bg-emerald-700 text-white flex items-center justify-center">
+                                <Check className="w-2.5 h-2.5 stroke-[3]" />
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="mt-2.5 text-[11px] text-emerald-800 bg-emerald-50/70 border border-emerald-100 rounded-lg px-3 py-2 font-medium">
+                      {billBookSets} bills/book &middot;{' '}
+                      {billBookCopyType === 'single'
+                        ? `Single Copy (1+0 Maplitho) = ${billBookTotalSheets} physical sheets (All sheets perforated)`
+                        : billBookCopyType === 'duplicate'
+                        ? `Duplicate (1+1 NCR) = ${billBookTotalSheets} physical sheets (Original perforated, copy stays bound)`
+                        : `Triplicate (1+2 NCR) = ${billBookTotalSheets} physical sheets (First 2 perforated, 3rd copy stays bound)`}
+                    </p>
+                  </div>
+
+                  {/* Print Color & Binding Edge */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-3">
+                        4. Print Color
+                      </label>
+                      <div className="space-y-2">
+                        {[
+                          { value: 'single_color', label: 'Single Color (Black/Blue)' },
+                          { value: 'full_color', label: 'Full Color (CMYK)' },
+                        ].map((opt) => {
+                          const isSelected = (selectedOptions['printColor'] || 'single_color') === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() =>
+                                setSelectedOptions((prev) => ({ ...prev, printColor: opt.value }))
+                              }
+                              className={`w-full p-3 rounded-xl text-left border transition-all flex items-center justify-between ${
+                                isSelected
+                                  ? 'bg-emerald-50/60 border-emerald-600 ring-2 ring-emerald-600/20 shadow-xs'
+                                  : 'bg-white border-gray-200 hover:border-gray-300'
+                              }`}
+                            >
+                              <span className="text-xs font-bold text-gray-900">{opt.label}</span>
+                              {isSelected && (
+                                <div className="w-4 h-4 rounded-full bg-emerald-700 text-white flex items-center justify-center">
+                                  <Check className="w-2.5 h-2.5 stroke-[3]" />
+                                </div>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-3">
+                        5. Binding Edge
+                      </label>
+                      <div className="space-y-2">
+                        {[
+                          { value: 'left', label: 'Left Edge Binding' },
+                          { value: 'top', label: 'Top Edge Binding' },
+                        ].map((opt) => {
+                          const isSelected = billBookBindingEdge === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() =>
+                                setSelectedOptions((prev) => ({ ...prev, bindingEdge: opt.value }))
+                              }
+                              className={`w-full p-3 rounded-xl text-left border transition-all flex items-center justify-between ${
+                                isSelected
+                                  ? 'bg-emerald-50/60 border-emerald-600 ring-2 ring-emerald-600/20 shadow-xs'
+                                  : 'bg-white border-gray-200 hover:border-gray-300'
+                              }`}
+                            >
+                              <span className="text-xs font-bold text-gray-900">{opt.label}</span>
+                              {isSelected && (
+                                <div className="w-4 h-4 rounded-full bg-emerald-700 text-white flex items-center justify-center">
+                                  <Check className="w-2.5 h-2.5 stroke-[3]" />
+                                </div>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Starting Serial Number & Continuous Range Preview */}
+                  <div>
+                    <label
+                      htmlFor="starting-serial-input"
+                      className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-2"
+                    >
+                      6. Starting Serial Number
+                    </label>
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                      <input
+                        id="starting-serial-input"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={8}
+                        value={selectedOptions['startingSerialNumber'] ?? '001'}
+                        onChange={(e) => {
+                          const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 8);
+                          setSelectedOptions((prev) => ({
+                            ...prev,
+                            startingSerialNumber: digitsOnly,
+                          }));
+                        }}
+                        placeholder="001"
+                        className="w-full sm:w-40 px-3.5 py-2.5 rounded-xl border border-gray-300 font-mono text-sm font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600"
+                      />
+                      <div className="flex-1 text-xs bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-gray-700">
+                        {isSerialValid ? (
+                          <span>
+                            {quantity} {quantity === 1 ? 'book' : 'books'} &times; {billBookSets} sets &rarr;{' '}
+                            <strong className="text-emerald-800 font-mono">
+                              Serials {serialRangeStart} to {serialRangeEnd}
+                            </strong>
+                          </span>
+                        ) : (
+                          <span className="text-rose-600 font-semibold">
+                            Enter 1–8 digits (e.g. 001)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {variantAxes.map((axis) => {
                 const optionsForAxis = product.variants.filter((v) => v.axis === axis);
                 const currentSelected = selectedOptions[axis];
@@ -758,6 +1237,22 @@ export default function ProductDetailPage() {
 
               {/* Quantity Selector: Adapts to Product MOQ & Multiples */}
               <div>
+                {fixedQuantity === 1 ? (
+                  <div className="flex items-center justify-between bg-emerald-50/70 border border-emerald-200 rounded-xl p-4">
+                    <div>
+                      <span className="text-xs font-bold uppercase tracking-wider text-emerald-900 block">
+                        Fixed Sample Pack Quantity
+                      </span>
+                      <span className="text-xs text-emerald-700">
+                        Includes full paper &amp; finish swatch set + ₹199 credit voucher
+                      </span>
+                    </div>
+                    <span className="px-3 py-1.5 rounded-lg bg-[#173424] text-white text-xs font-bold">
+                      1 Kit
+                    </span>
+                  </div>
+                ) : (
+                  <>
                 <div className="flex items-center justify-between mb-3">
                   <label className="text-xs font-bold uppercase tracking-wider text-gray-700" htmlFor="quantity-select">
                     Quantity (Min. {minMoq.toLocaleString()} &bull; Multiples of {step.toLocaleString()})
@@ -813,10 +1308,29 @@ export default function ProductDetailPage() {
                     Step: &plusmn;{step.toLocaleString()} units
                   </span>
                 </div>
+                  </>
+                )}
               </div>
             </div>
 
             {/* Print-Ready Artwork Upload OR In-Browser Design Editor */}
+            {!requiresArtwork ? (
+              <div className="bg-white rounded-2xl border border-emerald-200 p-6 sm:p-8 shadow-xs">
+                <div className="flex items-start gap-4">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0 border border-emerald-200">
+                    <PackageCheck className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-gray-900">
+                      No Artwork Upload Required
+                    </h3>
+                    <p className="text-xs text-gray-600 mt-1 leading-relaxed">
+                      This Paper &amp; Finish Sample Kit ships pre-packed with physical swatches of our 350 GSM artboard, velvet matte laminate, textured &amp; metallic invite stocks, and waterproof PVC vinyl stickers. Your ₹199 is credited back on your first production order.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ) : (
             <div className="bg-white rounded-2xl border border-gray-200 p-6 sm:p-8 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-gray-700">
@@ -986,6 +1500,7 @@ export default function ProductDetailPage() {
                 </div>
               )}
             </div>
+            )}
 
             {/* Live Pricing Summary & Action Card */}
             <div className="bg-white rounded-2xl border border-emerald-900/20 p-6 sm:p-8 shadow-md relative overflow-hidden bg-gradient-to-b from-white to-emerald-50/20">
@@ -1019,8 +1534,16 @@ export default function ProductDetailPage() {
                     Quantity
                   </span>
                   <span className="text-sm font-bold text-gray-800">
-                    {quantity.toLocaleString()} units
+                    {quantity.toLocaleString()} {isBillBook ? (quantity === 1 ? 'book' : 'books') : 'units'}
                   </span>
+                  {calcResult?.total_weight_g && (
+                    <span className="text-[11px] font-semibold text-emerald-700 block mt-0.5">
+                      Est. Weight:{' '}
+                      {calcResult.total_weight_g >= 1000
+                        ? `${(calcResult.total_weight_g / 1000).toFixed(2)} kg`
+                        : `${calcResult.total_weight_g} g`}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -1068,9 +1591,9 @@ export default function ProductDetailPage() {
           artworkUrl={localPreviewUrl || (uploadedFile ? `/api/v1/uploads/${uploadedFile.fileId}` : null)}
           productName={product.name}
           sku={product.sku}
-          trimWidthMm={getProductDimensions(product, selectedOptions).trimWidthMm}
-          trimHeightMm={getProductDimensions(product, selectedOptions).trimHeightMm}
-          bleedMm={getProductDimensions(product, selectedOptions).bleedMm}
+          trimWidthMm={activeDimensions.trimWidthMm}
+          trimHeightMm={activeDimensions.trimHeightMm}
+          bleedMm={activeDimensions.bleedMm}
           onApproved={() => {
             setIsProofApproved(true);
             setToastMessage('Visual proof verified & approved for prepress!');
@@ -1096,7 +1619,7 @@ export default function ProductDetailPage() {
             productSlug={product.slug}
             productSku={product.sku}
             productName={product.name}
-            dimensions={getProductDimensions(product, selectedOptions)}
+            dimensions={activeDimensions}
             initialDocument={editorDocument}
             fallbackArtwork={fallbackArtwork}
             onClose={() => setIsEditorOpen(false)}

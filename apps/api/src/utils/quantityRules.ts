@@ -18,31 +18,73 @@ export interface QuantityRuleInput {
 export const SKU_QUANTITY_RULES: Record<string, ProductQuantityRule> = {
   VISITING_CARD: {
     sku: 'VISITING_CARD',
-    minQuantity: 1000,
-    step: 1000,
-    moqLabel: '1k',
+    minQuantity: 100,
+    step: 50,
+    moqLabel: '100',
     unitLabel: 'card',
   },
   LETTERHEAD_A4: {
     sku: 'LETTERHEAD_A4',
-    minQuantity: 500,
-    step: 500,
-    moqLabel: '500',
+    minQuantity: 100,
+    step: 50,
+    moqLabel: '100',
     unitLabel: 'sheet',
   },
   FLYER_A5: {
     sku: 'FLYER_A5',
-    minQuantity: 500,
-    step: 500,
-    moqLabel: '500',
+    minQuantity: 100,
+    step: 50,
+    moqLabel: '100',
     unitLabel: 'unit',
   },
   ENVELOPE_DL: {
     sku: 'ENVELOPE_DL',
-    minQuantity: 500,
-    step: 500,
-    moqLabel: '500',
+    minQuantity: 100,
+    step: 50,
+    moqLabel: '100',
     unitLabel: 'env',
+  },
+  BROCHURE_A4_TRIFOLD: {
+    sku: 'BROCHURE_A4_TRIFOLD',
+    minQuantity: 100,
+    step: 50,
+    moqLabel: '100',
+    unitLabel: 'brochure',
+  },
+  STICKER_LABEL: {
+    sku: 'STICKER_LABEL',
+    minQuantity: 100,
+    step: 50,
+    moqLabel: '100',
+    unitLabel: 'sticker',
+  },
+  THANK_YOU_CARD_A6: {
+    sku: 'THANK_YOU_CARD_A6',
+    minQuantity: 100,
+    step: 50,
+    moqLabel: '100',
+    unitLabel: 'card',
+  },
+  WEDDING_INVITE_5X7: {
+    sku: 'WEDDING_INVITE_5X7',
+    minQuantity: 50,
+    step: 50,
+    moqLabel: '50',
+    unitLabel: 'card',
+  },
+  SAMPLE_KIT: {
+    sku: 'SAMPLE_KIT',
+    minQuantity: 1,
+    step: 1,
+    moqLabel: '1',
+    unitLabel: 'kit',
+  },
+  BILL_BOOK: {
+    sku: 'BILL_BOOK',
+    minQuantity: 5,
+    step: 5,
+    moqLabel: '5',
+    unitLabel: 'book',
   },
 };
 
@@ -61,12 +103,20 @@ function resolveSkuKey(input: QuantityRuleInput): string | null {
   }
 
   const slug = (input.productSlug || input.slug || '').toLowerCase();
+  if (slug.includes('bill-book') || slug.includes('billbook')) return 'BILL_BOOK';
+  if (slug.includes('sample-kit')) return 'SAMPLE_KIT';
+  if (slug.includes('brochure')) return 'BROCHURE_A4_TRIFOLD';
+  if (slug.includes('sticker') || slug.includes('label')) return 'STICKER_LABEL';
+  if (slug.includes('thank-you') || slug.includes('insert')) return 'THANK_YOU_CARD_A6';
+  if (slug.includes('wedding') || slug.includes('invite')) return 'WEDDING_INVITE_5X7';
   if (slug.includes('letterhead')) return 'LETTERHEAD_A4';
   if (slug.includes('flyer')) return 'FLYER_A5';
   if (slug.includes('envelope') || slug === 'dl') return 'ENVELOPE_DL';
   if (slug.includes('visiting') || slug.includes('card')) return 'VISITING_CARD';
 
   const category = (input.category || '').toLowerCase();
+  if (category.includes('sample')) return 'SAMPLE_KIT';
+  if (category.includes('events') || category.includes('invitation')) return 'WEDDING_INVITE_5X7';
   if (category.includes('letterhead') || category === 'stationery') return 'LETTERHEAD_A4';
   if (category.includes('flyer') || category === 'marketing') return 'FLYER_A5';
   if (category.includes('envelope')) return 'ENVELOPE_DL';
@@ -87,16 +137,25 @@ export function getProductQuantityRule(
     ? SKU_QUANTITY_RULES[skuKey]
     : {
         sku: input.sku ?? null,
-        minQuantity: 1000,
-        step: 1000,
-        moqLabel: '1k',
+        minQuantity: 100,
+        step: 50,
+        moqLabel: '100',
         unitLabel: 'unit',
       };
 
   const validTiers = baseTierMinQuantities.filter((qty) => Number.isFinite(qty) && qty > 0);
   if (validTiers.length > 0) {
     const minQuantity = Math.min(...validTiers);
-    const step = minQuantity >= 1000 ? 1000 : 500;
+    const step =
+      minQuantity === 1
+        ? 1
+        : minQuantity === 5
+        ? 5
+        : minQuantity >= 1000
+        ? 1000
+        : minQuantity >= 500
+        ? 500
+        : 50;
     return {
       ...baseRule,
       minQuantity,

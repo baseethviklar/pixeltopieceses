@@ -5,6 +5,7 @@ import {
   getProductQuantityRule,
   validateQuantityForRule,
 } from '../utils/quantityRules';
+import { calculateBillBookPricing } from '../utils/billBookPricing';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -144,6 +145,25 @@ router.post('/:slug/calculate', async (req: Request, res: Response): Promise<voi
     const validation = validateQuantityForRule(quantity, rule);
     if (!validation.valid) {
       res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    if (product.sku === 'BILL_BOOK') {
+      try {
+        const billBookResult = calculateBillBookPricing(quantity, options);
+        res.json({
+          unit_price: billBookResult.unit_price,
+          total: billBookResult.total,
+          breakdown: billBookResult.breakdown,
+          unit_weight_g: billBookResult.unit_weight_g,
+          total_weight_g: billBookResult.total_weight_g,
+          setsPerBook: billBookResult.setsPerBook,
+          copyMultiplier: billBookResult.copyMultiplier,
+          totalSheets: billBookResult.totalSheets,
+        });
+      } catch (billBookErr: any) {
+        res.status(400).json({ error: billBookErr.message });
+      }
       return;
     }
 

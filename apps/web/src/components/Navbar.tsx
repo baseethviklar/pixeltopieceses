@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Layers, ShoppingCart, LogIn, LogOut, Printer, ChevronDown } from 'lucide-react';
+import { Layers, ShoppingCart, LogIn, LogOut, Printer, ChevronDown, PackageCheck, ArrowRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 
@@ -61,7 +61,10 @@ export default function Navbar() {
                 isActive('/visiting-cards') ||
                 isActive('/stationery') ||
                 isActive('/marketing') ||
-                isActive('/envelopes')
+                isActive('/envelopes') ||
+                isActive('/packaging-labels') ||
+                isActive('/events-invitations') ||
+                isActive('/sample-kits')
                   ? 'text-[#173424] border-b-2 border-[#173424]'
                   : 'text-gray-600 hover:text-gray-900'
               }`}
@@ -72,38 +75,100 @@ export default function Navbar() {
 
             {productsOpen && (
               <div
-                className="absolute top-full left-0 mt-1 w-56 bg-white border border-gray-200 rounded-xl shadow-lg py-2 z-50 text-left"
+                className="absolute top-full left-0 mt-1 w-[460px] bg-white border border-gray-200 rounded-xl shadow-xl pt-3 pb-2 z-50 text-left overflow-hidden"
                 onMouseEnter={() => setProductsOpen(true)}
                 onMouseLeave={() => setProductsOpen(false)}
               >
-                <Link
-                  to="/visiting-cards"
-                  onClick={() => setProductsOpen(false)}
-                  className="block px-4 py-2 text-xs font-semibold text-gray-800 hover:bg-emerald-50 hover:text-emerald-900 transition-colors"
-                >
-                  Visiting Cards (85x55mm)
-                </Link>
-                <Link
-                  to="/stationery/letterheads"
-                  onClick={() => setProductsOpen(false)}
-                  className="block px-4 py-2 text-xs font-semibold text-gray-800 hover:bg-emerald-50 hover:text-emerald-900 transition-colors"
-                >
-                  Corporate Letterheads (A4)
-                </Link>
-                <Link
-                  to="/marketing/flyers"
-                  onClick={() => setProductsOpen(false)}
-                  className="block px-4 py-2 text-xs font-semibold text-gray-800 hover:bg-emerald-50 hover:text-emerald-900 transition-colors"
-                >
-                  Marketing Flyers (A5)
-                </Link>
-                <Link
-                  to="/envelopes/dl"
-                  onClick={() => setProductsOpen(false)}
-                  className="block px-4 py-2 text-xs font-semibold text-gray-800 hover:bg-emerald-50 hover:text-emerald-900 transition-colors"
-                >
-                  Executive Envelopes (DL)
-                </Link>
+                <div className="grid grid-cols-2 gap-2 px-3 pb-3">
+                  <div>
+                    <div className="px-2 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+                      Business &amp; Marketing
+                    </div>
+                    <Link
+                      to="/visiting-cards/visiting-cards"
+                      onClick={() => setProductsOpen(false)}
+                      className="block px-2 py-1.5 rounded-lg text-xs font-semibold text-gray-800 hover:bg-emerald-50 hover:text-emerald-900 transition-colors"
+                    >
+                      Visiting Cards (85×55mm)
+                    </Link>
+                    <Link
+                      to="/stationery/letterheads"
+                      onClick={() => setProductsOpen(false)}
+                      className="block px-2 py-1.5 rounded-lg text-xs font-semibold text-gray-800 hover:bg-emerald-50 hover:text-emerald-900 transition-colors"
+                    >
+                      Corporate Letterheads (A4)
+                    </Link>
+                    <Link
+                      to="/marketing/flyers"
+                      onClick={() => setProductsOpen(false)}
+                      className="block px-2 py-1.5 rounded-lg text-xs font-semibold text-gray-800 hover:bg-emerald-50 hover:text-emerald-900 transition-colors"
+                    >
+                      Marketing Flyers (A5)
+                    </Link>
+                    <Link
+                      to="/marketing/brochures-a4-trifold"
+                      onClick={() => setProductsOpen(false)}
+                      className="block px-2 py-1.5 rounded-lg text-xs font-semibold text-gray-800 hover:bg-emerald-50 hover:text-emerald-900 transition-colors"
+                    >
+                      Tri-Fold Brochures (A4)
+                    </Link>
+                    <Link
+                      to="/envelopes/dl"
+                      onClick={() => setProductsOpen(false)}
+                      className="block px-2 py-1.5 rounded-lg text-xs font-semibold text-gray-800 hover:bg-emerald-50 hover:text-emerald-900 transition-colors"
+                    >
+                      Executive Envelopes (DL)
+                    </Link>
+                    <Link
+                      to="/stationery-letterheads/custom-bill-books"
+                      onClick={() => setProductsOpen(false)}
+                      className="block px-2 py-1.5 rounded-lg text-xs font-semibold text-gray-800 hover:bg-emerald-50 hover:text-emerald-900 transition-colors"
+                    >
+                      Custom Bill Books
+                    </Link>
+                  </div>
+
+                  <div>
+                    <div className="px-2 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+                      Packaging &amp; Events
+                    </div>
+                    <Link
+                      to="/packaging-labels/custom-stickers-labels"
+                      onClick={() => setProductsOpen(false)}
+                      className="block px-2 py-1.5 rounded-lg text-xs font-semibold text-gray-800 hover:bg-emerald-50 hover:text-emerald-900 transition-colors"
+                    >
+                      Custom Stickers &amp; Labels
+                    </Link>
+                    <Link
+                      to="/packaging-labels/thank-you-insert-cards"
+                      onClick={() => setProductsOpen(false)}
+                      className="block px-2 py-1.5 rounded-lg text-xs font-semibold text-gray-800 hover:bg-emerald-50 hover:text-emerald-900 transition-colors"
+                    >
+                      Thank You / Insert Cards
+                    </Link>
+                    <Link
+                      to="/events-invitations/wedding-event-invites"
+                      onClick={() => setProductsOpen(false)}
+                      className="block px-2 py-1.5 rounded-lg text-xs font-semibold text-gray-800 hover:bg-emerald-50 hover:text-emerald-900 transition-colors"
+                    >
+                      Wedding &amp; Event Invites
+                    </Link>
+                  </div>
+                </div>
+
+                <div className="border-t border-gray-100 bg-emerald-50/50 px-4 py-2.5">
+                  <Link
+                    to="/sample-kits/paper-finish-sample-kit"
+                    onClick={() => setProductsOpen(false)}
+                    className="flex items-center justify-between text-xs font-bold text-emerald-900 hover:text-emerald-700 transition-colors"
+                  >
+                    <span className="flex items-center gap-2">
+                      <PackageCheck className="w-4 h-4 text-emerald-700" />
+                      <span>Order Paper &amp; Finish Sample Kit — ₹199</span>
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
               </div>
             )}
           </div>

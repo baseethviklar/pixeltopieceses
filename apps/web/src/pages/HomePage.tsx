@@ -10,7 +10,12 @@ import {
   Square,
   BadgePercent,
   FileText,
-  Mail
+  Mail,
+  BookOpen,
+  Tag,
+  HeartHandshake,
+  PackageCheck,
+  ReceiptText
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -25,7 +30,7 @@ export default function HomePage() {
       dimensions: '85 × 55 mm (+ 3mm bleed)',
       paperStock: '350 GSM Artboard / Matte / Velvet',
       basePrice: '₹1.30 / card',
-      minBatch: '1,000 cards',
+      minBatch: '100 cards',
       link: '/visiting-cards/visiting-cards',
       icon: Layers,
       badge: 'Bestseller',
@@ -38,8 +43,8 @@ export default function HomePage() {
       category: 'Office Stationery',
       dimensions: '210 × 297 mm (ISO A4)',
       paperStock: '100 / 120 GSM Executive Bond',
-      basePrice: '₹3.60 / sheet',
-      minBatch: '500 sheets',
+      basePrice: '₹3.50 / sheet',
+      minBatch: '100 sheets',
       link: '/stationery/letterheads',
       icon: FileText,
       badge: 'Corporate Standard',
@@ -53,7 +58,7 @@ export default function HomePage() {
       dimensions: '148 × 210 mm (Half A4)',
       paperStock: '130 / 170 GSM Gloss Art Paper',
       basePrice: '₹2.40 / flyer',
-      minBatch: '500 units',
+      minBatch: '100 units',
       link: '/marketing/flyers',
       icon: Printer,
       badge: 'Promotional Reach',
@@ -67,12 +72,82 @@ export default function HomePage() {
       dimensions: '110 × 220 mm (DL Wallet)',
       paperStock: '100 GSM Premium Maplitho',
       basePrice: '₹4.00 / envelope',
-      minBatch: '500 units',
+      minBatch: '100 units',
       link: '/envelopes/dl',
       icon: Mail,
       badge: 'Peel & Seal',
       accentColor: 'from-purple-950 to-slate-900',
       description: 'Precision folded envelopes with heavy adhesive peel & seal flaps and optional moisture barrier window cutouts.'
+    },
+    {
+      sku: 'BROCHURE_A4_TRIFOLD',
+      name: 'Tri-Fold Brochures (A4)',
+      category: 'Direct Marketing',
+      dimensions: '297 × 210 mm (Folded to DL)',
+      paperStock: '170 / 250 GSM Art Paper',
+      basePrice: '₹8.50 / brochure',
+      minBatch: '100 units',
+      link: '/marketing/brochures-a4-trifold',
+      icon: BookOpen,
+      badge: 'HIGH MARGIN',
+      accentColor: 'from-teal-950 to-slate-900',
+      description: 'Crisp tri-fold commercial brochures with precision creasing for clinics, real estate, and corporate launches.'
+    },
+    {
+      sku: 'STICKER_LABEL',
+      name: 'Custom Stickers & Labels',
+      category: 'Packaging & Labels',
+      dimensions: '50 × 50 mm / 75 × 75 mm',
+      paperStock: 'Waterproof PVC Vinyl / Chromo',
+      basePrice: '₹2.20 / sticker',
+      minBatch: '100 units',
+      link: '/packaging-labels/custom-stickers-labels',
+      icon: Tag,
+      badge: 'REPEAT FAVORITE',
+      accentColor: 'from-emerald-950 to-slate-900',
+      description: 'High-adhesion custom cut labels engineered for D2C packaging, cloud kitchens, jars, and retail branding.'
+    },
+    {
+      sku: 'THANK_YOU_CARD_A6',
+      name: 'Thank You / Insert Cards',
+      category: 'Packaging & Labels',
+      dimensions: '105 × 148 mm (A6)',
+      paperStock: '350 GSM Artboard / Matte',
+      basePrice: '₹2.80 / card',
+      minBatch: '100 units',
+      link: '/packaging-labels/thank-you-insert-cards',
+      icon: HeartHandshake,
+      badge: 'D2C ESSENTIAL',
+      accentColor: 'from-slate-900 to-emerald-950',
+      description: 'Thick unboxing insert cards on heavyweight stock with writable uncoated or smooth matte finishes.'
+    },
+    {
+      sku: 'WEDDING_INVITE_5X7',
+      name: 'Wedding & Event Invites',
+      category: 'Events & Invitations',
+      dimensions: '127 × 178 mm (5 × 7 in)',
+      paperStock: '350 GSM Textured / Metallic',
+      basePrice: '₹18.00 / card',
+      minBatch: '50 cards',
+      link: '/events-invitations/wedding-event-invites',
+      icon: Sparkles,
+      badge: 'CUSTOM FINISH',
+      accentColor: 'from-amber-950 to-emerald-950',
+      description: 'Luxury heavyweight invitations on textured and metallic stocks with optional gold foil and matching envelopes.'
+    },
+    {
+      sku: 'BILL_BOOK',
+      name: 'Custom Bill Books',
+      category: 'Office Stationery',
+      dimensions: '148 × 210 mm (A5) / A4',
+      paperStock: '70 GSM Maplitho / 55 GSM NCR',
+      basePrice: '₹45.00 / book',
+      minBatch: '5 books',
+      link: '/stationery-letterheads/custom-bill-books',
+      icon: ReceiptText,
+      badge: 'GST READY',
+      accentColor: 'from-emerald-950 to-slate-900',
+      description: 'Numbered carbonless NCR & Maplitho bill books with perforated tear-off sheets, hardboard backing, and custom serials.'
     }
   ];
 
@@ -179,13 +254,13 @@ export default function HomePage() {
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {productCatalog.map((prod) => {
               const IconComp = prod.icon;
               return (
                 <div
                   key={prod.sku}
-                  className="bg-gray-50/50 hover:bg-white border border-gray-200 rounded-2xl p-6 transition-all duration-200 hover:shadow-lg flex flex-col justify-between group"
+                  className="h-full bg-gray-50/50 hover:bg-white border border-gray-200 rounded-2xl p-6 transition-all duration-200 hover:shadow-lg flex flex-col justify-between group"
                 >
                   <div>
                     <div className="flex items-center justify-between mb-4">
@@ -237,6 +312,31 @@ export default function HomePage() {
                 </div>
               );
             })}
+          </div>
+
+          {/* Full-Width Paper & Finish Sample Kit Banner */}
+          <div className="mt-8 bg-gradient-to-r from-[#0f2318] via-[#173424] to-[#12281c] border border-emerald-800/50 rounded-2xl p-6 sm:p-7 text-white shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="flex items-start gap-4">
+              <div className="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center shrink-0">
+                <PackageCheck className="w-5 h-5 text-emerald-300" />
+              </div>
+              <div>
+                <h3 className="text-base sm:text-lg font-extrabold tracking-tight text-white">
+                  Not sure about paper thickness or finish? Order our Paper &amp; Finish Sample Kit — ₹199
+                </h3>
+                <p className="text-xs sm:text-sm text-emerald-100/80 mt-1 leading-relaxed">
+                  Includes 350 GSM artboard, velvet matte, textured invite stock, and waterproof vinyl stickers. ₹199 credited back on your first order.
+                </p>
+              </div>
+            </div>
+
+            <Link
+              to="/sample-kits/paper-finish-sample-kit"
+              className="inline-flex items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-[#0f2318] font-bold px-5 py-3 rounded-xl text-xs sm:text-sm transition-all shadow-lg shadow-emerald-950/40 shrink-0 hover:-translate-y-0.5"
+            >
+              <span>Order Sample Kit</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
           </div>
         </div>
       </section>

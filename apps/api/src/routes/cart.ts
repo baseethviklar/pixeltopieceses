@@ -8,6 +8,7 @@ import {
   getProductQuantityRule,
   validateQuantityForRule,
 } from '../utils/quantityRules';
+import { calculateBillBookPricing } from '../utils/billBookPricing';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -177,6 +178,16 @@ export async function calculateItemPrice(
     throw new Error(`INVALID_QUANTITY: ${validation.error}`);
   }
 
+  if (product.sku === 'BILL_BOOK') {
+    const billBookResult = calculateBillBookPricing(quantity, options);
+    return {
+      product,
+      unitPrice: billBookResult.unit_price,
+      total: billBookResult.total,
+      priceBreakdown: billBookResult.breakdown,
+    };
+  }
+
   const sortedTiers = [...baseTiers].sort((a, b) => b.min_quantity - a.min_quantity);
   const baseTier = sortedTiers.find((t) => quantity >= t.min_quantity) || sortedTiers[sortedTiers.length - 1];
 
@@ -297,10 +308,9 @@ const addItemSchema = z.object({
   quantity: z
     .number()
     .int('quantity must be an integer')
-    .min(500, 'Minimum quantity is 500')
-    .refine((q) => q % 500 === 0, { message: 'Quantity must be in multiples of 500' }),
+    .positive('Quantity must be positive'),
   options: z.record(z.string(), z.string()).optional().default({}),
-  artworkFileId: z.string().min(1, 'artworkFileId is required'),
+  artworkFileId: z.string().optional().default(''),
   backArtworkFileId: z
     .string()
     .trim()
@@ -324,21 +334,6 @@ router.post('/items', async (req: Request, res: Response): Promise<void> => {
 
     const { productId, quantity, options, artworkFileId, backArtworkFileId } = parseResult.data;
 
-    const bucketName = process.env.MINIO_BUCKET || 'pixeltopieces';
-    const artworkExists = await storageAdapter.fileExists(bucketName, artworkFileId);
-    if (!artworkExists) {
-      res.status(400).json({ error: 'Invalid artworkFileId: File not found in storage' });
-      return;
-    }
-
-    if (backArtworkFileId) {
-      const backArtworkExists = await storageAdapter.fileExists(bucketName, backArtworkFileId);
-      if (!backArtworkExists) {
-        res.status(400).json({ error: 'Invalid backArtworkFileId: File not found in storage' });
-        return;
-      }
-    }
-
     let pricing;
     try {
       pricing = await calculateItemPrice(productId, quantity, options);
@@ -351,20 +346,49 @@ router.post('/items', async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
+    const requiresArtwork = (pricing.product.spec as any)?.requiresArtwork !== false;
+    const resolvedArtworkFileId = artworkFileId?.trim() || (requiresArtwork ? '' : 'NO_ARTWORK_REQUIRED');
+
+    const bucketName = process.env.MINIO_BUCKET || 'pixeltopieces';
+    if (requiresArtwork) {
+      if (!resolvedArtworkFileId) {
+        res.status(400).json({ error: 'artworkFileId is required for this product' });
+        return;
+      }
+      const artworkExists = await storageAdapter.fileExists(bucketName, resolvedArtworkFileId);
+      if (!artworkExists) {
+        res.status(400).json({ error: 'Invalid artworkFileId: File not found in storage' });
+        return;
+      }
+    }
+
+    if (backArtworkFileId) {
+      const backArtworkExists = await storageAdapter.fileExists(bucketName, backArtworkFileId);
+      if (!backArtworkExists) {
+        res.status(400).json({ error: 'Invalid backArtworkFileId: File not found in storage' });
+        return;
+      }
+    }
+
+    const normalizedOptions =
+      pricing.product.sku === 'BILL_BOOK'
+        ? calculateBillBookPricing(quantity, options).normalizedOptions
+        : options;
+
     const cartKey = getCartKey(req);
     const items = await loadCart(cartKey);
 
     const existingIndex = items.findIndex(
       (it) =>
         it.productId === pricing.product.id &&
-        it.artworkFileId === artworkFileId &&
+        it.artworkFileId === resolvedArtworkFileId &&
         (it.backArtworkFileId || null) === (backArtworkFileId || null) &&
-        JSON.stringify(it.options) === JSON.stringify(options)
+        JSON.stringify(it.options) === JSON.stringify(normalizedOptions)
     );
 
     if (existingIndex !== -1) {
       const mergedQty = items[existingIndex].quantity + quantity;
-      const mergedPricing = await calculateItemPrice(pricing.product.id, mergedQty, options);
+      const mergedPricing = await calculateItemPrice(pricing.product.id, mergedQty, normalizedOptions);
 
       items[existingIndex].quantity = mergedQty;
       items[existingIndex].unitPrice = mergedPricing.unitPrice;
@@ -392,11 +416,11 @@ router.post('/items', async (req: Request, res: Response): Promise<void> => {
         quantity,
         minQuantity: rule.minQuantity,
         quantityStep: rule.step,
-        options,
+        options: normalizedOptions,
         unitPrice: pricing.unitPrice,
         total: pricing.total,
         priceBreakdown: pricing.priceBreakdown,
-        artworkFileId,
+        artworkFileId: resolvedArtworkFileId,
         backArtworkFileId: backArtworkFileId || null,
         addedAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
@@ -416,8 +440,7 @@ const updateItemSchema = z.object({
   quantity: z
     .number()
     .int('quantity must be an integer')
-    .min(500, 'Minimum quantity is 500')
-    .refine((q) => q % 500 === 0, { message: 'Quantity must be in multiples of 500' }),
+    .positive('Quantity must be positive'),
 });
 
 router.patch('/items/:itemId', async (req: Request, res: Response): Promise<void> => {

@@ -61,14 +61,73 @@ export const PRODUCT_PROFILES: Record<string, ProductDimensionProfile> = {
     bleedMm: 3,
     targetDpi: 300,
   },
+  BROCHURE_A4_TRIFOLD: {
+    sku: 'BROCHURE_A4_TRIFOLD',
+    trimWidthMm: 297,
+    trimHeightMm: 210,
+    bleedMm: 3,
+    targetDpi: 300,
+  },
+  STICKER_LABEL: {
+    sku: 'STICKER_LABEL',
+    trimWidthMm: 50,
+    trimHeightMm: 50,
+    bleedMm: 3,
+    targetDpi: 300,
+  },
+  THANK_YOU_CARD_A6: {
+    sku: 'THANK_YOU_CARD_A6',
+    trimWidthMm: 105,
+    trimHeightMm: 148,
+    bleedMm: 3,
+    targetDpi: 300,
+  },
+  WEDDING_INVITE_5X7: {
+    sku: 'WEDDING_INVITE_5X7',
+    trimWidthMm: 127,
+    trimHeightMm: 178,
+    bleedMm: 3,
+    targetDpi: 300,
+  },
+  BILL_BOOK: {
+    sku: 'BILL_BOOK',
+    trimWidthMm: 148,
+    trimHeightMm: 210,
+    bleedMm: 3,
+    targetDpi: 300,
+  },
 };
 
-export function resolveDimensionProfile(profileOrSku?: ProductDimensionProfile | string | null): ProductDimensionProfile {
+export interface PreflightContext {
+  size?: string;
+  bindingEdge?: string;
+}
+
+export function resolveDimensionProfile(
+  profileOrSku?: ProductDimensionProfile | string | null,
+  context?: PreflightContext
+): ProductDimensionProfile {
   if (profileOrSku && typeof profileOrSku === 'object') {
     return profileOrSku;
   }
   const key = (profileOrSku || 'VISITING_CARD').toUpperCase().replace(/-/g, '_');
+  if (key === 'BILL_BOOK' || key.includes('BILL_BOOK') || key.includes('BILLBOOK')) {
+    if (context?.size?.toLowerCase() === 'a4') {
+      return {
+        sku: 'BILL_BOOK',
+        trimWidthMm: 210,
+        trimHeightMm: 297,
+        bleedMm: 3,
+        targetDpi: 300,
+      };
+    }
+    return PRODUCT_PROFILES.BILL_BOOK;
+  }
   if (PRODUCT_PROFILES[key]) return PRODUCT_PROFILES[key];
+  if (key.includes('BROCHURE')) return PRODUCT_PROFILES.BROCHURE_A4_TRIFOLD;
+  if (key.includes('STICKER') || key.includes('LABEL')) return PRODUCT_PROFILES.STICKER_LABEL;
+  if (key.includes('THANK_YOU') || key.includes('INSERT')) return PRODUCT_PROFILES.THANK_YOU_CARD_A6;
+  if (key.includes('WEDDING') || key.includes('INVITE')) return PRODUCT_PROFILES.WEDDING_INVITE_5X7;
   if (key.includes('LETTERHEAD')) return PRODUCT_PROFILES.LETTERHEAD_A4;
   if (key.includes('FLYER')) return PRODUCT_PROFILES.FLYER_A5;
   if (key.includes('ENVELOPE')) return PRODUCT_PROFILES.ENVELOPE_DL;
@@ -87,10 +146,11 @@ export class PreflightService {
 
   async inspectArtwork(
     fileId: string,
-    profileOrSku?: ProductDimensionProfile | string | null
+    profileOrSku?: ProductDimensionProfile | string | null,
+    context?: PreflightContext
   ): Promise<PreflightReport> {
     const inspectedAt = new Date().toISOString();
-    const profile = resolveDimensionProfile(profileOrSku);
+    const profile = resolveDimensionProfile(profileOrSku, context);
 
     try {
       const exists = await this.storageAdapter.fileExists(this.bucketName, fileId);
@@ -110,7 +170,7 @@ export class PreflightService {
       }
 
       const buffer = await this.storageAdapter.getFileBuffer(this.bucketName, fileId);
-      return await this.inspectBuffer(buffer, profile, inspectedAt);
+      return await this.inspectBuffer(buffer, profile, inspectedAt, context);
     } catch (err: any) {
       return {
         status: 'FAILED',
@@ -143,11 +203,19 @@ export class PreflightService {
   async inspectBuffer(
     buffer: Buffer,
     profileOrSku?: ProductDimensionProfile | string | null,
-    inspectedAt = new Date().toISOString()
+    inspectedAt = new Date().toISOString(),
+    context?: PreflightContext
   ): Promise<PreflightReport> {
-    const profile = resolveDimensionProfile(profileOrSku);
+    const profile = resolveDimensionProfile(profileOrSku, context);
     const warnings: string[] = [];
     const errors: string[] = [];
+
+    if (profile.sku === 'BILL_BOOK') {
+      const edge = context?.bindingEdge?.toLowerCase() === 'top' ? 'top' : 'left';
+      warnings.push(
+        `Bill Book binding & perforation safety: keep critical text, table borders, and serial number boxes at least 12 mm clear of the ${edge} binding edge.`
+      );
+    }
 
     // 1. Calculate Expected Bleed Canvas in Pixels at Target DPI
     const totalWidthMm = profile.trimWidthMm + 2 * profile.bleedMm;
